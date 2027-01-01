@@ -38,6 +38,7 @@ export function LandingPage() {
       window.clearTimeout(redirectTimer.current);
       redirectTimer.current = null;
     }
+
     setLoading(true);
     setPreviewError(false);
     setImageFailed(false);
@@ -50,8 +51,9 @@ export function LandingPage() {
       if (result) {
         setPreview(result);
         setAutoRedirectPending(true);
-        // Preserve the existing automatic handoff, but give visitors time to
-        // see the invite page and let them continue immediately with the CTA.
+
+        // Keep the established automatic handoff, while leaving enough time
+        // for visitors to identify the channel and use the visible CTA.
         redirectTimer.current = window.setTimeout(() => {
           if (!active || redirectStarted.current) return;
           redirectStarted.current = true;
@@ -63,7 +65,6 @@ export function LandingPage() {
           window.location.replace(result.url);
         }, AUTO_REDIRECT_DELAY_MS);
       } else if (!adminSlugRef.current) {
-        // Keep the primary landing page usable when Supabase is unavailable.
         setPreview({
           url: fallbackTelegramUrl,
           title: null,
@@ -73,7 +74,7 @@ export function LandingPage() {
           clicks: null,
         });
       } else {
-        // Never send an admin's visitors to a different workspace on an API failure.
+        // Do not route an invalid admin invite into another workspace.
         setPreview(null);
         setPreviewError(true);
       }
@@ -95,16 +96,19 @@ export function LandingPage() {
     preview?.title?.trim() || (username ? `@${username}` : "Telegram community");
   const channelDescription =
     preview?.description?.trim() ||
-    "Open the invite in Telegram to explore the channel or group and decide whether to join.";
+    "Open this invite in Telegram to see the channel or group and join.";
 
   function handleTelegramClick() {
     if (redirectStarted.current || !preview?.url) return;
+
     redirectStarted.current = true;
     if (redirectTimer.current !== null) {
       window.clearTimeout(redirectTimer.current);
       redirectTimer.current = null;
     }
+
     setAutoRedirectPending(false);
+
     if (!clickTracked.current) {
       clickTracked.current = true;
       recordTelegramClick(adminSlugRef.current);
@@ -113,74 +117,39 @@ export function LandingPage() {
 
   return (
     <div className="landing">
-      <div className="landing__ambient landing__ambient--blue" aria-hidden="true" />
-      <div className="landing__ambient landing__ambient--violet" aria-hidden="true" />
-
       <header className="landing__header">
-        <div className="landing__brand">
+        <a className="landing__brand" href="/" aria-label="Telegram Join home">
           <BrandMark size={36} className="landing__brand-mark" />
-          <span className="landing__brand-name">Telegram <strong>Join</strong></span>
-        </div>
-        <div className="landing__header-tag">
-          <span className="landing__header-dot" />
-          COMMUNITY INVITE
-        </div>
+          <span>Telegram <strong>Join</strong></span>
+        </a>
+        <span className="landing__header-label">
+          <span className="landing__header-indicator" />
+          TELEGRAM INVITE
+        </span>
       </header>
 
       <main className="landing__main">
         <section className="landing__hero" aria-labelledby="landing-title">
-          <div className="landing__content">
+          <div className="landing__copy">
             <div className="landing__eyebrow">
-              <span className="landing__eyebrow-line" />
-              A SPACE TO CONNECT
-            </div>
-
-            <div className="landing__channel">
-              <div className="landing__avatar">
-                {preview?.photoUrl && !imageFailed ? (
-                  <img
-                    src={preview.photoUrl}
-                    alt={`${channelTitle} profile`}
-                    onError={() => setImageFailed(true)}
-                  />
-                ) : (
-                  <div className="landing__avatar-fallback">
-                    <PlaneIcon size={35} />
-                  </div>
-                )}
-              </div>
-              <div className="landing__channel-copy">
-                <span className="landing__channel-label">YOU'RE INVITED TO</span>
-                <span className="landing__channel-name">{channelTitle}</span>
-              </div>
-              <span className="landing__channel-status" aria-label="Telegram invite">
-                <span />
-              </span>
+              <span />
+              YOU'VE BEEN INVITED
             </div>
 
             <h1 className="landing__title" id="landing-title">
-              Find your people.
-              <span>Start here.</span>
+              Good conversations
+              <span>start here.</span>
             </h1>
 
-            <p className="landing__description">{channelDescription}</p>
-
-            <div className="landing__points">
-              <div className="landing__point">
-                <span className="landing__point-icon" aria-hidden="true">↗</span>
-                <span>Open the invite directly in Telegram</span>
-              </div>
-              <div className="landing__point">
-                <span className="landing__point-icon" aria-hidden="true">✓</span>
-                <span>Review the space before you join</span>
-              </div>
-            </div>
+            <p className="landing__description">
+              You have a place waiting for you on Telegram. Take a look at the invite, then join in one tap.
+            </p>
 
             <div className="landing__action">
               {loading ? (
                 <button className="landing__button" type="button" disabled>
                   <span className="spinner landing__spinner" />
-                  Preparing your invite
+                  Loading invite
                 </button>
               ) : preview?.url ? (
                 <a
@@ -189,15 +158,15 @@ export function LandingPage() {
                   onClick={handleTelegramClick}
                 >
                   <PlaneIcon size={21} />
-                  <span>Continue to Telegram</span>
+                  <span>Join on Telegram</span>
                   <span className="landing__button-arrow" aria-hidden="true">↗</span>
                 </a>
               ) : previewError ? (
-                <div className="landing__error">
-                  <p>This invite could not be loaded. Check the link or ask the person who shared it for an updated invite.</p>
+                <div className="landing__error" role="alert">
+                  <p>This invite is unavailable right now.</p>
                   <button
-                    className="landing__retry"
                     type="button"
+                    className="landing__retry"
                     onClick={() => setRetry((value) => value + 1)}
                   >
                     Try again
@@ -207,61 +176,69 @@ export function LandingPage() {
 
               <p className="landing__action-note">
                 {autoRedirectPending
-                  ? "Telegram will open automatically shortly. Continue now to go immediately."
-                  : "Telegram opens in the app or your browser."}
+                  ? "Telegram will open automatically in a few seconds."
+                  : "Opens in the Telegram app or in your browser."}
               </p>
+              {autoRedirectPending ? (
+                <div className="landing__progress" aria-hidden="true">
+                  <span />
+                </div>
+              ) : null}
+            </div>
+
+            <div className="landing__assurance">
+              <span className="landing__assurance-icon">↗</span>
+              <span>No extra sign-up on this page. Continue securely in Telegram.</span>
             </div>
           </div>
 
-          <aside className="landing__visual" aria-hidden="true">
-            <div className="landing__visual-grid" />
-            <div className="landing__orbit landing__orbit--outer" />
-            <div className="landing__orbit landing__orbit--inner" />
-            <div className="landing__visual-glow" />
-            <div className="landing__visual-core">
-              <BrandMark size={94} className="landing__visual-mark" />
+          <div className="landing__preview-wrap">
+            <div className="landing__preview-heading">
+              <span>YOUR INVITE</span>
+              <span className="landing__preview-heading-line" />
             </div>
-            <div className="landing__floating-card landing__floating-card--top">
-              <span className="landing__floating-icon">✦</span>
-              <span>Discover</span>
-            </div>
-            <div className="landing__floating-card landing__floating-card--bottom">
-              <span className="landing__floating-icon">◎</span>
-              <span>Connect</span>
-            </div>
-            <div className="landing__visual-caption">
-              <span className="landing__caption-line" />
-              GOOD THINGS HAPPEN IN GOOD COMMUNITIES
-            </div>
-          </aside>
-        </section>
 
-        <section className="landing__steps" aria-label="How it works">
-          <div className="landing__steps-heading">
-            <span>THREE SIMPLE STEPS</span>
-            <span className="landing__steps-line" />
-          </div>
-          <div className="landing__steps-grid">
-            <div className="landing__step">
-              <span className="landing__step-number">01</span>
-              <div>
-                <strong>Open Telegram</strong>
-                <p>Continue to the shared invite.</p>
+            <article className="landing__channel-card" aria-live="polite">
+              <div className="landing__channel-top">
+                <div className="landing__channel-avatar">
+                  {preview?.photoUrl && !imageFailed ? (
+                    <img
+                      src={preview.photoUrl}
+                      alt=""
+                      onError={() => setImageFailed(true)}
+                    />
+                  ) : (
+                    <span className="landing__channel-avatar-fallback">
+                      <PlaneIcon size={31} />
+                    </span>
+                  )}
+                </div>
+                <span className="landing__telegram-mark">
+                  <PlaneIcon size={17} />
+                  Telegram
+                </span>
               </div>
-            </div>
-            <div className="landing__step">
-              <span className="landing__step-number">02</span>
-              <div>
-                <strong>Explore the space</strong>
-                <p>See what the channel or group is about.</p>
+
+              <div className="landing__channel-info">
+                <span className="landing__channel-overline">CHANNEL OR GROUP</span>
+                <h2 className="landing__channel-title">
+                  {loading ? "Preparing your invite…" : channelTitle}
+                </h2>
+                {username ? (
+                  <p className="landing__channel-username">{username}</p>
+                ) : null}
+                <p className="landing__channel-description">{channelDescription}</p>
               </div>
-            </div>
-            <div className="landing__step">
-              <span className="landing__step-number">03</span>
-              <div>
-                <strong>Join when ready</strong>
-                <p>Choose to join inside Telegram.</p>
+
+              <div className="landing__channel-footer">
+                <span className="landing__channel-dot" />
+                <span>{loading ? "Connecting to Telegram" : "Invite link ready"}</span>
               </div>
+            </article>
+
+            <div className="landing__preview-note">
+              <span className="landing__preview-note-icon">i</span>
+              <span>Preview details are supplied by the shared Telegram invite.</span>
             </div>
           </div>
         </section>
@@ -272,7 +249,7 @@ export function LandingPage() {
           <BrandMark size={22} className="landing__footer-mark" />
           Telegram Join
         </span>
-        <span>One link closer to your community.</span>
+        <span>One simple link. Straight to Telegram.</span>
       </footer>
     </div>
   );
