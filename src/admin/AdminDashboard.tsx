@@ -444,7 +444,8 @@ export function AdminDashboard({ token, onLogout }: Props) {
       applyOverview(next);
       lastServerUrl.current = next.telegram.url;
       setLinkDraft(next.telegram.url);
-      showToast("Telegram link updated. It is live now.");
+      setChatIdDraft(next.telegramChatId ?? "");
+      showToast("Telegram settings saved.");
       if (roleRef.current === "super_admin") void loadSuperData();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
