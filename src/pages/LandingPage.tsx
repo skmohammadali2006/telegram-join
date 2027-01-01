@@ -9,6 +9,8 @@ import {
 } from "../lib/track";
 import { publicTelegramUsername } from "../lib/telegram";
 
+const AUTO_REDIRECT_DELAY_MS = 7000;
+
 function readAdminSlug(): string | null {
   try {
     return normalizeAdminSlug(new URLSearchParams(window.location.search).get("admin"));
@@ -22,16 +24,24 @@ export function LandingPage() {
   const [loading, setLoading] = useState(true);
   const [previewError, setPreviewError] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
+  const [autoRedirectPending, setAutoRedirectPending] = useState(false);
   const [retry, setRetry] = useState(0);
   const adminSlugRef = useRef<string | null>(readAdminSlug());
   const clickTracked = useRef(false);
+  const redirectStarted = useRef(false);
+  const redirectTimer = useRef<number | null>(null);
 
   useEffect(() => {
     let active = true;
 
+    if (redirectTimer.current !== null) {
+      window.clearTimeout(redirectTimer.current);
+      redirectTimer.current = null;
+    }
     setLoading(true);
     setPreviewError(false);
     setImageFailed(false);
+    setAutoRedirectPending(false);
 
     void (async () => {
       const result = await requestTelegramPreview(adminSlugRef.current);
@@ -39,6 +49,19 @@ export function LandingPage() {
 
       if (result) {
         setPreview(result);
+        setAutoRedirectPending(true);
+        // Preserve the existing automatic handoff, but give visitors time to
+        // see the invite page and let them continue immediately with the CTA.
+        redirectTimer.current = window.setTimeout(() => {
+          if (!active || redirectStarted.current) return;
+          redirectStarted.current = true;
+          if (!clickTracked.current) {
+            clickTracked.current = true;
+            recordTelegramClick(adminSlugRef.current);
+          }
+          setAutoRedirectPending(false);
+          window.location.replace(result.url);
+        }, AUTO_REDIRECT_DELAY_MS);
       } else if (!adminSlugRef.current) {
         // Keep the primary landing page usable when Supabase is unavailable.
         setPreview({
@@ -60,6 +83,10 @@ export function LandingPage() {
 
     return () => {
       active = false;
+      if (redirectTimer.current !== null) {
+        window.clearTimeout(redirectTimer.current);
+        redirectTimer.current = null;
+      }
     };
   }, [retry]);
 
@@ -71,9 +98,17 @@ export function LandingPage() {
     "Open the invite in Telegram to explore the channel or group and decide whether to join.";
 
   function handleTelegramClick() {
-    if (clickTracked.current || !preview?.url) return;
-    clickTracked.current = true;
-    recordTelegramClick(adminSlugRef.current);
+    if (redirectStarted.current || !preview?.url) return;
+    redirectStarted.current = true;
+    if (redirectTimer.current !== null) {
+      window.clearTimeout(redirectTimer.current);
+      redirectTimer.current = null;
+    }
+    setAutoRedirectPending(false);
+    if (!clickTracked.current) {
+      clickTracked.current = true;
+      recordTelegramClick(adminSlugRef.current);
+    }
   }
 
   return (
@@ -171,7 +206,9 @@ export function LandingPage() {
               ) : null}
 
               <p className="landing__action-note">
-                Telegram opens in the app or your browser.
+                {autoRedirectPending
+                  ? "Telegram will open automatically shortly. Continue now to go immediately."
+                  : "Telegram opens in the app or your browser."}
               </p>
             </div>
           </div>
