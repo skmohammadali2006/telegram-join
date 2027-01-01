@@ -1,8 +1,16 @@
 import { fallbackTelegramUrl, functionsUrl, supabaseConfig } from "./config";
-import { normalizeTelegramUrl } from "./telegram";
+import {
+  cleanPublicChannelDescription,
+  normalizeTelegramUrl,
+  publicTelegramAvatarUrl,
+  publicTelegramUsername,
+} from "./telegram";
 
 const TRACK_TIMEOUT_MS = 900;
 const ADMIN_SLUG_RE = /^[a-z0-9][a-z0-9_-]{2,23}$/;
+const PUBLIC_META_CACHE_PREFIX = "telegram-join:public-meta:v1:";
+const PUBLIC_META_MAX_AGE_MS = 30 * 60 * 1000;
+const PUBLIC_META_TIMEOUT_MS = 3500;
 
 export function normalizeAdminSlug(value: string | null | undefined): string | null {
   const slug = (value ?? "").trim().toLowerCase();
@@ -60,12 +68,81 @@ export async function requestTelegramPreview(adminSlug?: string | null): Promise
         typeof row.description === "string" && row.description.trim()
           ? row.description.trim().slice(0, 280)
           : null,
-      photoUrl: typeof row.photoUrl === "string" ? row.photoUrl : null,
+      photoUrl:
+        typeof row.photoUrl === "string" && row.photoUrl
+          ? row.photoUrl
+          : publicTelegramAvatarUrl(url),
       tracked: row.tracked === true,
       clicks: typeof row.clicks === "number" ? row.clicks : null,
     };
   } catch {
     return null;
+  }
+}
+
+export type PublicChannelFallback = {
+  title: string | null;
+  description: string | null;
+};
+
+/**
+ * Best-effort fallback when the deployed preview function predates channel
+ * descriptions. Reads the public t.me metadata through a CORS-enabled reader,
+ * caches it per session, and silently gives up on any failure.
+ */
+export async function requestPublicChannelFallback(
+  url: string,
+): Promise<PublicChannelFallback | null> {
+  const username = publicTelegramUsername(url);
+  if (!username) return null;
+
+  const cacheKey = `${PUBLIC_META_CACHE_PREFIX}${username.toLowerCase()}`;
+  try {
+    const raw = window.sessionStorage.getItem(cacheKey);
+    if (raw) {
+      const cached = JSON.parse(raw) as { title?: unknown; description?: unknown; at?: unknown };
+      const age = typeof cached.at === "number" ? Date.now() - cached.at : -1;
+      if (age >= 0 && age < PUBLIC_META_MAX_AGE_MS) {
+        const title =
+          typeof cached.title === "string" && cached.title.trim()
+            ? cached.title.trim().slice(0, 120)
+            : null;
+        const description = cleanPublicChannelDescription(cached.description);
+        if (title || description) return { title, description };
+      }
+    }
+  } catch {
+    // Storage can be unavailable in private browsing; continue without cache.
+  }
+
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), PUBLIC_META_TIMEOUT_MS);
+  try {
+    const response = await fetch(
+      `https://api.microlink.io/?url=${encodeURIComponent(`https://t.me/${username}`)}`,
+      { headers: { Accept: "application/json" }, signal: controller.signal },
+    );
+    if (!response.ok) return null;
+    const payload: unknown = await response.json().catch(() => null);
+    const data =
+      payload && typeof payload === "object" ? (payload as { data?: unknown }).data : null;
+    if (!data || typeof data !== "object") return null;
+    const row = data as { title?: unknown; description?: unknown };
+    const rawTitle = typeof row.title === "string" ? row.title.trim() : "";
+    const title =
+      rawTitle && !/^Telegram:\s*Contact\s*@/i.test(rawTitle) ? rawTitle.slice(0, 120) : null;
+    const description = cleanPublicChannelDescription(row.description);
+    if (!title && !description) return null;
+    try {
+      window.sessionStorage.setItem(cacheKey, JSON.stringify({ title, description, at: Date.now() }));
+    } catch {
+      // Ignore storage failures.
+    }
+    return { title, description };
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timer);
   }
 }
 

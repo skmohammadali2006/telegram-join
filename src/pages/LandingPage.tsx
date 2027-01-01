@@ -3,6 +3,7 @@ import { BrandMark, PlaneIcon } from "../components/Brand";
 import { fallbackTelegramUrl } from "../lib/config";
 import {
   normalizeAdminSlug,
+  requestPublicChannelFallback,
   requestTelegramDestination,
   requestTelegramPreview,
 } from "../lib/track";
@@ -20,6 +21,7 @@ export function LandingPage() {
   const [channelTitle, setChannelTitle] = useState<string | null>(null);
   const [channelDescription, setChannelDescription] = useState<string | null>(null);
   const [channelPhotoUrl, setChannelPhotoUrl] = useState<string | null>(null);
+  const [logoFailed, setLogoFailed] = useState(false);
   const openingRef = useRef(false);
   const adminSlugRef = useRef<string | null>(readAdminSlug());
 
@@ -30,6 +32,17 @@ export function LandingPage() {
       setChannelTitle(preview.title);
       setChannelDescription(preview.description);
       setChannelPhotoUrl(preview.photoUrl);
+      setLogoFailed(false);
+
+      if (!preview.description) {
+        void requestPublicChannelFallback(preview.url).then((fallback) => {
+          if (!active || !fallback) return;
+          if (fallback.title) setChannelTitle((current) => current ?? fallback.title);
+          if (fallback.description) {
+            setChannelDescription((current) => current ?? fallback.description);
+          }
+        });
+      }
     });
     return () => {
       active = false;
@@ -83,11 +96,12 @@ export function LandingPage() {
       <main className="landing__main">
         <section className="landing__card" aria-labelledby="landing-title">
           <div className="landing__identity">
-            {channelPhotoUrl ? (
+            {channelPhotoUrl && !logoFailed ? (
               <img
                 className="landing__logo"
                 src={channelPhotoUrl}
                 alt={channelTitle ? `${channelTitle} logo` : "Telegram channel logo"}
+                onError={() => setLogoFailed(true)}
               />
             ) : (
               <span className="landing__logo landing__logo--fallback" aria-hidden="true">

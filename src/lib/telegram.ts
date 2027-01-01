@@ -27,3 +27,53 @@ export function normalizeTelegramUrl(raw: unknown): string | null {
 
   return `https://t.me/${path}${url.search}`;
 }
+
+const RESERVED_TELEGRAM_PATHS = new Set([
+  "addemoji",
+  "addlist",
+  "addstickers",
+  "boost",
+  "confirmphone",
+  "contact",
+  "invoice",
+  "iv",
+  "joinchat",
+  "login",
+  "proxy",
+  "setlanguage",
+  "share",
+  "socks",
+]);
+
+/** Extract a public @username from a single-segment t.me/username link. */
+export function publicTelegramUsername(url: string | null | undefined): string | null {
+  const normalized = normalizeTelegramUrl(url);
+  if (!normalized) return null;
+  const parsed = new URL(normalized);
+  const path = parsed.pathname.replace(/^\/+/, "").replace(/\/+$/, "");
+  if (!path || path.includes("/")) return null;
+  if (!/^[A-Za-z][A-Za-z0-9_]{3,}$/.test(path)) return null;
+  if (RESERVED_TELEGRAM_PATHS.has(path.toLowerCase())) return null;
+  return path;
+}
+
+/**
+ * Telegram serves a public channel avatar at this stable URL and redirects to
+ * the current CDN copy. The backend preview is still the primary source; this
+ * fallback covers older deployments that only stored a title.
+ */
+export function publicTelegramAvatarUrl(url: string | null | undefined): string | null {
+  const username = publicTelegramUsername(url);
+  if (!username) return null;
+  return `https://t.me/i/userpic/320/${encodeURIComponent(username)}.jpg`;
+}
+
+const GENERIC_TELEGRAM_DESC_RE = /^You can view and join @[A-Za-z0-9_]+ right away\.?$/i;
+
+/** Collapse whitespace and ignore Telegram's generic "join @channel" boilerplate. */
+export function cleanPublicChannelDescription(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const clean = value.replace(/\s+/g, " ").trim().slice(0, 280);
+  if (!clean || GENERIC_TELEGRAM_DESC_RE.test(clean)) return null;
+  return clean;
+}
