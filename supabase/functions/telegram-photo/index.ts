@@ -1,12 +1,10 @@
-import type { Env } from "../_shared/http.ts";
-
 Deno.serve(async (request: Request) => {
   if (request.method !== "GET") {
     return new Response("Method not allowed", { status: 405, headers: { Allow: "GET" } });
   }
   const fileId = new URL(request.url).searchParams.get("file_id")?.trim() ?? "";
   if (!fileId || fileId.length > 1024) return new Response("Missing or invalid file_id", { status: 400 });
-  const env = Deno.env.toObject() as Env;
+  const env = Deno.env.toObject();
   const token = env.TELEGRAM_BOT_TOKEN?.trim();
   if (!token) return new Response("Telegram bot is not configured", { status: 503 });
 
