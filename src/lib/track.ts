@@ -1,4 +1,4 @@
-import { fallbackTelegramUrl, functionsUrl, supabaseConfig } from "./config";
+import { functionsUrl, supabaseConfig } from "./config";
 import {
   cleanPublicChannelDescription,
   normalizeTelegramUrl,
