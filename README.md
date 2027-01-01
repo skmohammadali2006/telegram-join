@@ -32,14 +32,19 @@ backend. It deploys to GitHub Pages out of the box.
 - **Super admin console.** Sign in with the super admin username and password
   to create admins, edit their landing links and chat IDs, reset passwords,
   pause or resume access, and delete an account together with its history.
-  Drill into any workspace for daily and hourly charts, device, country and
-  referrer breakdowns, and recent clicks.
+  Record each admin's monthly fee, currency and paid-until date; when the date
+  passes, their public link pauses automatically and falls back to the generic
+  destination until the date is renewed. Drill into any workspace for daily and
+  hourly charts, device, country and referrer breakdowns, and recent clicks.
 - **Detailed analytics per workspace.** Every signed-in user gets a range
   picker (7, 14, 30 or 90 days), a daily bar chart, an hourly chart,
   breakdowns, and a recent activity ledger, all with loading, empty, error and
   full states.
 - **Real-time counts.** The primary page updates over Supabase Realtime, and
   every workspace refreshes on a 20-second safety poll and when the tab wakes.
+- **Payment-aware public links.** A paid-until date pauses an overdue admin's
+  link in `track-click` and in `record_admin_click`, while manual pause and
+  resume still work independently.
 - **Optional Telegram joins.** Join counts come from the Telegram Bot API.
   The primary page uses `TELEGRAM_CHAT_ID` plus the webhook; admin workspaces
   use a per-account chat ID (or a public `t.me/username` link) and **Sync now**.
@@ -67,9 +72,10 @@ pnpm dev
 The landing page works even before Supabase is configured, using
 `VITE_TELEGRAM_URL`. To make clicks count and `/admin` sign in, follow the
 **[setup and deployment guide](docs/SETUP.md)**: it walks through creating the
-Supabase project, applying both migrations, deploying the three Edge Functions,
-setting secrets (including the super admin login), connecting a Telegram bot,
-and deploying to GitHub Pages (Vercel and Netlify are also supported).
+Supabase project, applying all three migrations, deploying the three Edge
+Functions, setting secrets (including the super admin login), connecting a
+Telegram bot, and deploying to GitHub Pages (Vercel and Netlify are also
+supported).
 
 ## Scripts
 
@@ -80,7 +86,7 @@ and deploying to GitHub Pages (Vercel and Netlify are also supported).
 | `pnpm preview` | Serve the production build locally at `/telegram-join/` |
 | `pnpm typecheck` | Run `tsc --noEmit` |
 | `pnpm test` | Unit and function tests (Node's built-in test runner, no extra deps) |
-| `pnpm test:db` | Apply both migrations to an in-process Postgres (PGlite) and verify RLS, RPCs, rate limiting, attribution and cascade deletes |
+| `pnpm test:db` | Apply all migrations to an in-process Postgres (PGlite) and verify RLS, RPCs, rate limiting, payment pauses, attribution and cascade deletes |
 | `pnpm test:all` | `test` + `test:db` |
 | `pnpm set-webhook` | Register the Telegram webhook; add `--info` or `--delete` |
 
@@ -116,10 +122,11 @@ and deploying to GitHub Pages (Vercel and Netlify are also supported).
 │   └── main.tsx
 ├── supabase/
 │   ├── migrations/
-│   │   ├── 20270101000000_init.sql         # Core tables, RLS, record_click, get_daily_clicks
-│   │   └── 20270101010000_super_admin.sql  # Admins, workspaces, attribution, analytics RPCs
+│   │   ├── 20270101000000_init.sql            # Core tables, RLS, record_click, get_daily_clicks
+│   │   ├── 20270101010000_super_admin.sql     # Admins, workspaces, attribution, analytics RPCs
+│   │   └── 20270101020000_admin_payments.sql  # Paid-until dates, fees, automatic public pause
 │   ├── functions/
-│   │   ├── _shared/             # auth, http, db, telegram helpers
+│   │   ├── _shared/             # auth, http, db, payments, telegram helpers
 │   │   ├── track-click/         # Public click counting + destination lookup
 │   │   ├── admin/               # Login, overviews, link sync, super admin actions
 │   │   └── telegram-webhook/    # Bot API chat_member → refresh primary member count
@@ -167,7 +174,7 @@ and deploying to GitHub Pages (Vercel and Netlify are also supported).
 
 | Role | Where it lives | What it can do |
 | --- | --- | --- |
-| Super admin | Server secrets (`ADMIN_USERNAME`, `ADMIN_PASSWORD`) | Everything below plus all workspaces: create, edit, reset password, pause or resume, delete admins; inspect every workspace's analytics and activity |
+| Super admin | Server secrets (`ADMIN_USERNAME`, `ADMIN_PASSWORD`) | Everything below plus every workspace: create, edit, reset password, pause or resume, set payment dates and fees, delete admins; inspect every workspace's analytics and activity |
 | Admin | `admins` + `admin_workspaces` tables | Sign in with username and password; see and manage only their own workspace's overview, analytics, activity, Telegram link and join sync |
 
 - The super admin always owns the **primary page** (`/` without `?admin=`).
@@ -184,6 +191,14 @@ and deploying to GitHub Pages (Vercel and Netlify are also supported).
   `admin_workspaces` and `click_events` without touching the primary workspace.
 - Resetting an admin's password or editing their state bumps `session_version`,
   so older sessions for that admin are rejected on the next request.
+- Each admin also has `paid_until` (a UTC date, or null for no schedule),
+  `monthly_fee_cents` and a three-letter `currency`. The fee fields are a
+  private ledger for the super admin and do not charge anyone. Once the
+  `paid_until` date is before today's UTC date, the admin's public link is
+  overdue: it falls back to the generic destination with `tracked: false`,
+  counts no clicks, and shows **Payment due** in the super admin's Admins
+  ledger. Renewing the date reactivates the link immediately. The admin can
+  still sign in to view analytics unless the account is also manually paused.
 
 ### Admin API
 
@@ -200,8 +215,8 @@ in `sessionStorage`.
 | `sync-telegram` | Any signed-in user | `{ action }` | `{ ok, stats }` |
 | `super-overview` | Super admin | `{ action, days }` | `{ overview }` with combined totals, daily/hourly/breakdowns, every workspace summary and recent activity |
 | `super-workspace-detail` | Super admin | `{ action, workspace_id, days }` | `{ detail }` for `"primary"` or an admin UUID |
-| `create-admin` | Super admin | `{ action, username, display_name, password, telegram_url, telegram_chat_id? }` | `{ admin }` |
-| `update-admin` | Super admin | `{ action, admin_id, display_name?, telegram_chat_id?, telegram_url?, is_active? }` | `{ ok, admin }` |
+| `create-admin` | Super admin | `{ action, username, display_name, password, telegram_url, telegram_chat_id?, paid_until?, monthly_fee_cents?, currency? }` | `{ admin }` |
+| `update-admin` | Super admin | `{ action, admin_id, display_name?, telegram_chat_id?, telegram_url?, is_active?, paid_until?, monthly_fee_cents?, currency? }` | `{ ok, admin }` |
 | `reset-admin-password` | Super admin | `{ action, admin_id, password }` | `{ ok }` |
 | `delete-admin` | Super admin | `{ action, admin_id, confirm_username }` | `{ ok }` |
 
@@ -242,8 +257,10 @@ The analytics and counting functions (`record_click`, `record_admin_click`,
 `get_daily_clicks`, `get_workspace_daily_clicks`, `get_workspace_hourly`,
 `get_workspace_breakdowns`, `get_workspace_summaries`, `get_super_daily_clicks`,
 `get_super_hourly`, `get_super_breakdowns`) are `SECURITY DEFINER` with a pinned
-`search_path` and are executable by `service_role` only. The Edge Functions use
-the service-role key server-side; the browser only ever holds the anon /
+`search_path` and are executable by `service_role` only. `record_admin_click`
+also rejects admins whose `paid_until` date has passed, so an overdue link
+cannot count clicks even if it is called directly. The Edge Functions use the
+service-role key server-side; the browser only ever holds the anon /
 publishable key. Admin passwords are stored as PBKDF2-SHA256 hashes, never in
 plain text.
 
@@ -295,7 +312,9 @@ provided automatically by the Supabase Edge Function runtime.
 
 The site lands at `https://<user>.github.io/telegram-join/` and the dashboard
 at `https://<user>.github.io/telegram-join/admin`. An admin's public link is
-`https://<user>.github.io/telegram-join/?admin=<username>`. The workflow derives
+`https://<user>.github.io/telegram-join/?admin=<username>`; if that admin is
+paused or past their payment date, the link falls back to the primary
+destination without counting a click. The workflow derives
 the base path from the repository name; set a repository variable `VITE_BASE`
 to `/` if you attach a custom domain at the root. For local checks,
 `pnpm build && pnpm preview` serves the production bundle at

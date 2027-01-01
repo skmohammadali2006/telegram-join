@@ -440,6 +440,11 @@
   cursor: pointer;
 }
 
+.text-link--button:disabled {
+  color: var(--color-muted);
+  cursor: not-allowed;
+}
+
 .muted {
   color: var(--color-muted);
 }
@@ -710,7 +715,7 @@
 }
 
 .admins-table {
-  min-width: 1040px;
+  min-width: 1240px;
 }
 
 .activity-table {
@@ -932,6 +937,18 @@
 
 .field--wide {
   grid-column: 1 / -1;
+}
+
+.date-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.date-field input {
+  flex: 1 1 200px;
+  min-width: 0;
 }
 
 .field-help {

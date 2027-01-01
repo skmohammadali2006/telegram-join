@@ -15,6 +15,17 @@ export function isRangeDays(value: unknown): value is RangeDays {
   return RANGE_OPTIONS.includes(Number(value) as RangeDays);
 }
 
+export function workspaceStatusLabel(workspace: {
+  kind?: "primary" | "admin";
+  is_active: boolean;
+  is_payment_due?: boolean;
+}): string {
+  if (workspace.kind === "primary") return "Active";
+  if (!workspace.is_active) return "Paused";
+  if (workspace.is_payment_due) return "Payment due";
+  return "Active";
+}
+
 export function totalsFromDaily(daily: DailyClicks[]): WorkspaceTotals {
   const rangeClicks = daily.reduce((sum, item) => sum + item.clicks, 0);
   const todayClicks = daily.length ? daily[daily.length - 1].clicks : 0;

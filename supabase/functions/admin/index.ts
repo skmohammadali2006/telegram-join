@@ -18,6 +18,13 @@ import {
   type FetchLike,
 } from "../_shared/http.ts";
 import {
+  CURRENCY_RE,
+  isPaymentDue,
+  validateCurrency,
+  validateMonthlyFeeCents,
+  validatePaidUntil,
+} from "../_shared/payments.ts";
+import {
   fetchTelegramMemberCount,
   isPlaceholderTelegramUrl,
   normalizeTelegramUrl,
@@ -54,6 +61,9 @@ type AdminRow = {
   telegram_chat_id: string | null;
   is_active: boolean;
   session_version: number;
+  paid_until: string | null;
+  monthly_fee_cents: number | string | null;
+  currency: string | null;
   created_at: string;
   updated_at: string;
   last_login_at: string | null;
@@ -215,13 +225,30 @@ function normalizeRecent(rows: ClickEventRow[] | null | undefined) {
   }));
 }
 
+function adminFeeCents(row: Pick<AdminRow, "monthly_fee_cents">): number {
+  const fee = Number(row.monthly_fee_cents ?? 0);
+  return Number.isFinite(fee) && fee > 0 ? Math.trunc(fee) : 0;
+}
+
+function adminCurrency(row: Pick<AdminRow, "currency">): string {
+  return typeof row.currency === "string" && CURRENCY_RE.test(row.currency)
+    ? row.currency
+    : "USD";
+}
+
 function publicAdmin(row: AdminRow) {
+  const paymentDue = isPaymentDue(row.paid_until);
   return {
     id: row.id,
     username: row.username,
     display_name: row.display_name,
     telegram_chat_id: row.telegram_chat_id,
     is_active: row.is_active,
+    paid_until: row.paid_until ?? null,
+    monthly_fee_cents: adminFeeCents(row),
+    currency: adminCurrency(row),
+    is_payment_due: paymentDue,
+    is_public_active: row.is_active && !paymentDue,
     created_at: row.created_at,
     updated_at: row.updated_at,
     last_login_at: row.last_login_at,
@@ -364,6 +391,8 @@ async function buildOverview(
       display_name: actor.admin?.display_name ?? "Primary page",
       public_slug: actor.admin?.username ?? null,
       is_active: actor.admin ? actor.admin.is_active : true,
+      paid_until: actor.admin?.paid_until ?? null,
+      is_payment_due: actor.admin ? isPaymentDue(actor.admin.paid_until) : false,
     },
     stats,
     telegram: {
@@ -469,7 +498,7 @@ async function handleLogin(
       const rows = await dbSelect<AdminRow[]>(
         db,
         "admins",
-        `username=eq.${encodeURIComponent(username)}&select=id,username,display_name,password_hash,telegram_chat_id,is_active,session_version,created_at,updated_at,last_login_at&limit=1`,
+        `username=eq.${encodeURIComponent(username)}&select=id,username,display_name,password_hash,telegram_chat_id,is_active,session_version,paid_until,monthly_fee_cents,currency,created_at,updated_at,last_login_at&limit=1`,
         fetchImpl,
       );
       admin = rows[0] ?? null;
@@ -704,7 +733,7 @@ async function handleSuperOverview(
     dbSelect<AdminRow[]>(
       db,
       "admins",
-      "select=id,username,display_name,telegram_chat_id,is_active,session_version,created_at,updated_at,last_login_at&order=created_at.asc",
+      "select=id,username,display_name,telegram_chat_id,is_active,session_version,paid_until,monthly_fee_cents,currency,created_at,updated_at,last_login_at&order=created_at.asc",
       fetchImpl,
     ),
     dbSelect<AdminWorkspaceRow[]>(
@@ -765,6 +794,11 @@ async function handleSuperOverview(
     telegram_url: string;
     is_placeholder: boolean;
     public_slug: string | null;
+    paid_until: string | null;
+    monthly_fee_cents: number;
+    currency: string;
+    is_payment_due: boolean;
+    is_public_active: boolean;
     stats: PublicStats;
     today_clicks: number;
     week_clicks: number;
@@ -787,6 +821,11 @@ async function handleSuperOverview(
       telegram_url: primaryTelegram.url,
       is_placeholder: isPlaceholderTelegramUrl(primaryTelegram.url),
       public_slug: null,
+      paid_until: null,
+      monthly_fee_cents: 0,
+      currency: "USD",
+      is_payment_due: false,
+      is_public_active: true,
       stats: {
         total_clicks: primarySummary ? toCount(primarySummary.total_clicks) : primaryStats.total_clicks,
         total_joins:
@@ -824,6 +863,11 @@ async function handleSuperOverview(
       telegram_url: telegram,
       is_placeholder: isPlaceholderTelegramUrl(telegram),
       public_slug: admin.username,
+      paid_until: admin.paid_until ?? null,
+      monthly_fee_cents: adminFeeCents(admin),
+      currency: adminCurrency(admin),
+      is_payment_due: isPaymentDue(admin.paid_until),
+      is_public_active: admin.is_active && !isPaymentDue(admin.paid_until),
       stats: {
         total_clicks: summary ? toCount(summary.total_clicks) : storedStats.total_clicks,
         total_joins:
@@ -877,7 +921,10 @@ async function handleSuperOverview(
         joins: totalJoins,
         joins_synced_count: syncedWorkspaces.length,
         workspaces: workspaces.length,
-        active_workspaces: workspaces.filter((item) => item.is_active).length,
+        active_workspaces: workspaces.filter((item) => item.is_public_active).length,
+        payment_due_workspaces: workspaces.filter(
+          (item) => item.kind === "admin" && item.is_payment_due,
+        ).length,
         today_clicks: todayClicks,
         week_clicks: weekClicks,
         range_clicks: totalRange,
@@ -912,7 +959,7 @@ async function handleWorkspaceDetail(
     const rows = await dbSelect<AdminRow[]>(
       db,
       "admins",
-      `id=eq.${adminId}&select=id,username,display_name,telegram_chat_id,is_active,session_version,created_at,updated_at,last_login_at&limit=1`,
+      `id=eq.${adminId}&select=id,username,display_name,telegram_chat_id,is_active,session_version,paid_until,monthly_fee_cents,currency,created_at,updated_at,last_login_at&limit=1`,
       fetchImpl,
     );
     admin = rows[0] ?? null;
@@ -997,6 +1044,11 @@ async function handleWorkspaceDetail(
         telegram_url: effective.url,
         is_placeholder: isPlaceholderTelegramUrl(effective.url),
         public_slug: admin?.username ?? null,
+        paid_until: admin?.paid_until ?? null,
+        monthly_fee_cents: admin ? adminFeeCents(admin) : 0,
+        currency: admin ? adminCurrency(admin) : "USD",
+        is_payment_due: admin ? isPaymentDue(admin.paid_until) : false,
+        is_public_active: admin ? admin.is_active && !isPaymentDue(admin.paid_until) : true,
         stats,
         today_clicks: todayClicks,
         week_clicks: weekClicks,
@@ -1074,6 +1126,36 @@ async function handleCreateAdmin(
       "Enter a numeric chat ID such as -1001234567890 or a public @channel username.",
     );
   }
+  const paidUntilResult = validatePaidUntil(body.paid_until);
+  if (!paidUntilResult.ok) {
+    return errorResponse(
+      request,
+      env,
+      422,
+      "invalid_paid_until",
+      "Enter a valid paid-until date (YYYY-MM-DD) or leave it empty.",
+    );
+  }
+  const feeResult = validateMonthlyFeeCents(body.monthly_fee_cents);
+  if (!feeResult.ok) {
+    return errorResponse(
+      request,
+      env,
+      422,
+      "invalid_monthly_fee",
+      "Enter a monthly fee between 0 and 1,000,000.",
+    );
+  }
+  const currencyResult = validateCurrency(body.currency);
+  if (!currencyResult.ok) {
+    return errorResponse(
+      request,
+      env,
+      422,
+      "invalid_currency",
+      "Use a three-letter currency code such as USD.",
+    );
+  }
 
   const passwordHash = await hashPassword(password);
   const now = new Date().toISOString();
@@ -1090,6 +1172,9 @@ async function handleCreateAdmin(
         telegram_chat_id: chatIdResult.value,
         is_active: true,
         session_version: 1,
+        paid_until: paidUntilResult.value,
+        monthly_fee_cents: feeResult.value,
+        currency: currencyResult.value,
         created_at: now,
         updated_at: now,
       },
@@ -1124,7 +1209,20 @@ async function handleCreateAdmin(
     throw error;
   }
 
-  return jsonResponse(request, env, { admin: publicAdmin({ ...created, telegram_chat_id: chatIdResult.value }) }, 201);
+  return jsonResponse(
+    request,
+    env,
+    {
+      admin: publicAdmin({
+        ...created,
+        telegram_chat_id: chatIdResult.value,
+        paid_until: paidUntilResult.value,
+        monthly_fee_cents: feeResult.value,
+        currency: currencyResult.value,
+      }),
+    },
+    201,
+  );
 }
 
 async function handleUpdateAdmin(
@@ -1142,7 +1240,7 @@ async function handleUpdateAdmin(
   const rows = await dbSelect<AdminRow[]>(
     db,
     "admins",
-    `id=eq.${adminId}&select=id,username,display_name,telegram_chat_id,is_active,session_version,created_at,updated_at,last_login_at&limit=1`,
+    `id=eq.${adminId}&select=id,username,display_name,telegram_chat_id,is_active,session_version,paid_until,monthly_fee_cents,currency,created_at,updated_at,last_login_at&limit=1`,
     fetchImpl,
   );
   const existing = rows[0];
@@ -1179,6 +1277,45 @@ async function handleUpdateAdmin(
     if (!body.is_active) {
       patch.session_version = existing.session_version + 1;
     }
+  }
+  if ("paid_until" in body) {
+    const paidUntilResult = validatePaidUntil(body.paid_until);
+    if (!paidUntilResult.ok) {
+      return errorResponse(
+        request,
+        env,
+        422,
+        "invalid_paid_until",
+        "Enter a valid paid-until date (YYYY-MM-DD) or leave it empty.",
+      );
+    }
+    patch.paid_until = paidUntilResult.value;
+  }
+  if ("monthly_fee_cents" in body) {
+    const feeResult = validateMonthlyFeeCents(body.monthly_fee_cents);
+    if (!feeResult.ok) {
+      return errorResponse(
+        request,
+        env,
+        422,
+        "invalid_monthly_fee",
+        "Enter a monthly fee between 0 and 1,000,000.",
+      );
+    }
+    patch.monthly_fee_cents = feeResult.value;
+  }
+  if ("currency" in body) {
+    const currencyResult = validateCurrency(body.currency);
+    if (!currencyResult.ok) {
+      return errorResponse(
+        request,
+        env,
+        422,
+        "invalid_currency",
+        "Use a three-letter currency code such as USD.",
+      );
+    }
+    patch.currency = currencyResult.value;
   }
 
   let workspaceUrl: string | null = null;
@@ -1232,6 +1369,11 @@ async function handleUpdateAdmin(
         ? { telegram_chat_id: patch.telegram_chat_id as string | null }
         : {}),
       ...(patch.is_active !== undefined ? { is_active: patch.is_active as boolean } : {}),
+      ...(patch.paid_until !== undefined ? { paid_until: patch.paid_until as string | null } : {}),
+      ...(patch.monthly_fee_cents !== undefined
+        ? { monthly_fee_cents: patch.monthly_fee_cents as number }
+        : {}),
+      ...(patch.currency !== undefined ? { currency: patch.currency as string } : {}),
       updated_at: now,
     }),
   });
@@ -1354,7 +1496,7 @@ export async function handleAdmin(
       const rows = await dbSelect<AdminRow[]>(
         db,
         "admins",
-        `id=eq.${session.adminId}&select=id,username,display_name,telegram_chat_id,is_active,session_version,created_at,updated_at,last_login_at&limit=1`,
+        `id=eq.${session.adminId}&select=id,username,display_name,telegram_chat_id,is_active,session_version,paid_until,monthly_fee_cents,currency,created_at,updated_at,last_login_at&limit=1`,
         fetchImpl,
       );
       const admin = rows[0];

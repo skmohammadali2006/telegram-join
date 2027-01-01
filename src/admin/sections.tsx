@@ -31,6 +31,7 @@ import {
   RefreshButton,
   StatRow,
   totalsFromDaily,
+  workspaceStatusLabel,
   type RangeDays,
   type StatItem,
 } from "./ui";
@@ -171,12 +172,15 @@ function WorkspaceSelect({
       </label>
       <select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
         <option value="all">All workspaces</option>
-        {workspaces.map((workspace) => (
-          <option key={workspace.id} value={workspace.id}>
-            {workspace.kind === "primary" ? "Primary page" : workspace.display_name} (@
-            {workspace.username}){workspace.is_active ? "" : " - paused"}
-          </option>
-        ))}
+        {workspaces.map((workspace) => {
+          const status = workspaceStatusLabel(workspace);
+          return (
+            <option key={workspace.id} value={workspace.id}>
+              {workspace.kind === "primary" ? "Primary page" : workspace.display_name} (@
+              {workspace.username}){status === "Active" ? "" : ` - ${status.toLowerCase()}`}
+            </option>
+          );
+        })}
       </select>
     </div>
   );
@@ -246,50 +250,57 @@ function WorkspaceLedger({
             </tr>
           </thead>
           <tbody>
-            {workspaces.map((workspace) => (
-              <tr key={workspace.id}>
-                <td>
-                  <span className="cell-title">
-                    {workspace.kind === "primary" ? "Primary page" : workspace.display_name}
-                  </span>
-                  <span className="cell-sub">
-                    {workspace.kind === "primary" ? "Main landing page" : `@${workspace.username}`}
-                  </span>
-                </td>
-                <td>{workspace.is_active ? "Active" : <span className="state-paused">Paused</span>}</td>
-                <td className="num">{formatNumber(workspace.stats.total_clicks)}</td>
-                <td className="num">{formatNumber(workspace.today_clicks)}</td>
-                <td className="num">{formatNumber(workspace.week_clicks)}</td>
-                <td className="num">{formatNumber(workspace.range_clicks)}</td>
-                <td>
-                  <div className="share-cell">
-                    <span className="share-cell__value">{workspace.share_pct}%</span>
-                    <span className="share-cell__track" aria-hidden="true">
-                      <span style={{ transform: `scaleX(${Math.min(100, workspace.share_pct) / 100})` }} />
+            {workspaces.map((workspace) => {
+              const status = workspaceStatusLabel(workspace);
+              return (
+                <tr key={workspace.id}>
+                  <td>
+                    <span className="cell-title">
+                      {workspace.kind === "primary" ? "Primary page" : workspace.display_name}
                     </span>
-                  </div>
-                </td>
-                <td className="num">
-                  {workspace.stats.total_joins === null ? "Not synced" : formatNumber(workspace.stats.total_joins)}
-                </td>
-                <td>
-                  {workspace.kind === "primary"
-                    ? "Server login"
-                    : workspace.last_login_at
-                      ? formatRelativeTime(workspace.last_login_at)
-                      : "Never"}
-                </td>
-                <td>
-                  <button
-                    className="btn-secondary btn-secondary--compact"
-                    type="button"
-                    onClick={() => onInspect(workspace.id)}
-                  >
-                    Inspect
-                  </button>
-                </td>
-              </tr>
-            ))}
+                    <span className="cell-sub">
+                      {workspace.kind === "primary" ? "Main landing page" : `@${workspace.username}`}
+                    </span>
+                  </td>
+                  <td>{status === "Active" ? "Active" : <span className="state-paused">{status}</span>}</td>
+                  <td className="num">{formatNumber(workspace.stats.total_clicks)}</td>
+                  <td className="num">{formatNumber(workspace.today_clicks)}</td>
+                  <td className="num">{formatNumber(workspace.week_clicks)}</td>
+                  <td className="num">{formatNumber(workspace.range_clicks)}</td>
+                  <td>
+                    <div className="share-cell">
+                      <span className="share-cell__value">{workspace.share_pct}%</span>
+                      <span className="share-cell__track" aria-hidden="true">
+                        <span
+                          style={{ transform: `scaleX(${Math.min(100, workspace.share_pct) / 100})` }}
+                        />
+                      </span>
+                    </div>
+                  </td>
+                  <td className="num">
+                    {workspace.stats.total_joins === null
+                      ? "Not synced"
+                      : formatNumber(workspace.stats.total_joins)}
+                  </td>
+                  <td>
+                    {workspace.kind === "primary"
+                      ? "Server login"
+                      : workspace.last_login_at
+                        ? formatRelativeTime(workspace.last_login_at)
+                        : "Never"}
+                  </td>
+                  <td>
+                    <button
+                      className="btn-secondary btn-secondary--compact"
+                      type="button"
+                      onClick={() => onInspect(workspace.id)}
+                    >
+                      Inspect
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -359,7 +370,12 @@ export function OverviewSection({
         {
           label: "Active workspaces",
           value: `${formatNumber(view.totals.active_workspaces)} of ${formatNumber(view.totals.workspaces)}`,
-          note: "Primary page and admin accounts combined.",
+          note:
+            view.totals.payment_due_workspaces > 0
+              ? `${formatNumber(view.totals.payment_due_workspaces)} ${
+                  view.totals.payment_due_workspaces === 1 ? "admin is" : "admins are"
+                } past the payment date.`
+              : "Primary page and every admin page with current payment.",
         },
         {
           label: `Clicks in ${days} days`,
@@ -881,6 +897,12 @@ export function SettingsSection({
             </p>
           </div>
         </div>
+        {overview.workspace.is_payment_due ? (
+          <p className="notice notice--warning" role="status">
+            Your public link is paused because the payment date has passed. Contact the super admin to
+            renew it.
+          </p>
+        ) : null}
         <div className="copy-row">
           <input
             id="public-page-url"

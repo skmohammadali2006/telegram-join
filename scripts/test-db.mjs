@@ -67,6 +67,19 @@ const tables = await all(`
 check("seven public tables exist", tables.length === 7, `found=${tables.length}`);
 check("RLS enabled on every public table", tables.every((t) => t.rowsecurity === true));
 
+const adminColumns = await all(`
+  select column_name
+  from information_schema.columns
+  where table_schema = 'public' and table_name = 'admins'
+    and column_name in ('paid_until', 'monthly_fee_cents', 'currency')
+  order by column_name
+`);
+check(
+  "admins includes payment schedule columns",
+  adminColumns.map((row) => row.column_name).join(",") === "currency,monthly_fee_cents,paid_until",
+  adminColumns.map((row) => row.column_name).join(","),
+);
+
 const seededSettings = await one("select id, telegram_url from public.app_settings");
 check(
   "app_settings singleton seeded with placeholder",
@@ -273,6 +286,15 @@ await db.query(
   [ADMIN_ID],
 );
 
+const badFee = await expectError(
+  `update public.admins set monthly_fee_cents = -1 where id = '${ADMIN_ID}'`,
+);
+check("monthly fee rejects negative values", badFee !== null);
+const badCurrency = await expectError(
+  `update public.admins set currency = 'rupees' where id = '${ADMIN_ID}'`,
+);
+check("currency accepts only three uppercase letters", badCurrency !== null);
+
 const adminClick = await one(
   "select * from public.record_admin_click($1, 'admin-hash', 'example.org', 'US', 'Desktop · Firefox', 30, 60)",
   [ADMIN_ID],
@@ -340,6 +362,42 @@ check(
     Number(primarySummary.range_clicks) === 6 &&
     Number(adminSummary.total_clicks) === 3 &&
     Number(adminSummary.range_clicks) === 3,
+);
+
+const dates = await one(`
+  select
+    ((now() at time zone 'utc')::date - 1)::text as yesterday,
+    (now() at time zone 'utc')::date::text as today
+`);
+await db.query(
+  "update public.admins set paid_until = $1, monthly_fee_cents = 4999, currency = 'INR' where id = $2",
+  [dates.yesterday, ADMIN_ID],
+);
+const overdueClick = await one(
+  "select * from public.record_admin_click($1, 'admin-payment-due', null, null, 'Test', 30, 60)",
+  [ADMIN_ID],
+);
+check(
+  "overdue admins stop counting clicks",
+  overdueClick.counted === false && overdueClick.click_total === null,
+  JSON.stringify(overdueClick),
+);
+const stillThree = await one("select total_clicks::int as clicks from public.admin_workspaces where admin_id = $1", [ADMIN_ID]);
+check("overdue clicks leave workspace totals untouched", stillThree.clicks === 3, `clicks=${stillThree.clicks}`);
+
+await db.query("update public.admins set paid_until = $1 where id = $2", [dates.today, ADMIN_ID]);
+const paidToday = await one(
+  "select * from public.record_admin_click($1, 'admin-paid-today', null, null, 'Test', 30, 60)",
+  [ADMIN_ID],
+);
+check(
+  "paid-until today still counts clicks",
+  paidToday.counted === true && Number(paidToday.click_total) === 4,
+  JSON.stringify(paidToday),
+);
+await db.query(
+  "update public.admins set paid_until = null, monthly_fee_cents = 0, currency = 'USD' where id = $1",
+  [ADMIN_ID],
 );
 
 await db.query("delete from public.admins where id = $1", [ADMIN_ID]);

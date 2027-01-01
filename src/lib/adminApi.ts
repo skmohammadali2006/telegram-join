@@ -59,6 +59,8 @@ export type WorkspaceInfo = {
   display_name: string;
   public_slug: string | null;
   is_active: boolean;
+  paid_until: string | null;
+  is_payment_due: boolean;
 };
 
 export type Overview = {
@@ -100,6 +102,11 @@ export type WorkspaceSummary = {
   telegram_url: string;
   is_placeholder: boolean;
   public_slug: string | null;
+  paid_until: string | null;
+  monthly_fee_cents: number;
+  currency: string;
+  is_payment_due: boolean;
+  is_public_active: boolean;
   stats: PublicStats;
   today_clicks: number;
   week_clicks: number;
@@ -115,6 +122,7 @@ export type SuperOverview = {
     joins_synced_count: number;
     workspaces: number;
     active_workspaces: number;
+    payment_due_workspaces: number;
     today_clicks: number;
     week_clicks: number;
     range_clicks: number;
@@ -157,6 +165,11 @@ export type AdminAccount = {
   display_name: string;
   telegram_chat_id: string | null;
   is_active: boolean;
+  paid_until: string | null;
+  monthly_fee_cents: number;
+  currency: string;
+  is_payment_due: boolean;
+  is_public_active: boolean;
   created_at: string;
   updated_at: string;
   last_login_at: string | null;
@@ -302,10 +315,18 @@ export async function createAdmin(
     password: string;
     telegram_url: string;
     telegram_chat_id: string;
+    paid_until?: string | null;
+    monthly_fee_cents?: number;
+    currency?: string;
   },
 ): Promise<AdminAccount> {
   const response = await adminRequest<{ admin: AdminAccount }>(
-    { action: "create-admin", ...input, telegram_chat_id: input.telegram_chat_id.trim() || null },
+    {
+      action: "create-admin",
+      ...input,
+      telegram_chat_id: input.telegram_chat_id.trim() || null,
+      paid_until: input.paid_until || null,
+    },
     token,
   );
   return response.admin;
@@ -319,6 +340,9 @@ export async function updateAdmin(
     telegram_chat_id?: string | null;
     telegram_url?: string;
     is_active?: boolean;
+    paid_until?: string | null;
+    monthly_fee_cents?: number;
+    currency?: string;
   },
 ): Promise<AdminAccount> {
   const response = await adminRequest<{ ok: boolean; admin: AdminAccount }>(

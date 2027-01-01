@@ -41,5 +41,24 @@
   "waived": [],
   "prompt": "Add a super admin who can manage admins and inspect detailed graphs for every workspace",
   "date": "2027-01-01"
+ },
+ {
+  "mode": "extend",
+  "depth": "full",
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "coral",
+  "axes": "paper/grotesk-sans/blue",
+  "entry": "super admin payment schedule in Admins",
+  "fingerprint": "top-bar ledger with payment column and inline payment editor",
+  "sections": [
+   "admins",
+   "overview",
+   "settings"
+  ],
+  "signature": "top-bar ledger",
+  "waived": [],
+  "prompt": "Add a paid-until date with monthly fee and automatic public pause when payment is overdue",
+  "date": "2027-01-01"
  }
 ]

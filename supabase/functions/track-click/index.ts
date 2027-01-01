@@ -1,5 +1,6 @@
 import { sha256Hex } from "../_shared/auth.ts";
 import { dbFromEnv, dbRpc, dbSelect } from "../_shared/db.ts";
+import { isPaymentDue } from "../_shared/payments.ts";
 import {
   clientCountry,
   clientIp,
@@ -22,7 +23,7 @@ const RATE_LIMIT_WINDOW_SECONDS = 60;
 const USERNAME_RE = /^[a-z0-9][a-z0-9_-]{2,23}$/;
 
 type SettingsRow = { telegram_url: string };
-type AdminRow = { id: string; is_active: boolean };
+type AdminRow = { id: string; is_active: boolean; paid_until: string | null };
 type AdminWorkspaceRow = { telegram_url: string };
 type ClickResultRow = { counted: boolean; click_total: number | string };
 
@@ -33,8 +34,8 @@ type ClickResultRow = { counted: boolean; click_total: number | string };
  *
  * A `?admin=<username>` landing link sends `{ "admin": "<username>" }`; those
  * clicks are counted against that admin's workspace instead of the primary
- * page. An unknown or paused admin never redirects into, or counts against,
- * another workspace.
+ * page. An unknown, paused or payment-overdue admin never redirects into, or
+ * counts against, another workspace.
  */
 export async function handleTrackClick(
   request: Request,
@@ -110,10 +111,11 @@ export async function handleTrackClick(
       const admins = await dbSelect<AdminRow[]>(
         db,
         "admins",
-        `username=eq.${encodeURIComponent(adminSlug)}&is_active=eq.true&select=id,is_active&limit=1`,
+        `username=eq.${encodeURIComponent(adminSlug)}&is_active=eq.true&select=id,is_active,paid_until&limit=1`,
         fetchImpl,
       );
-      adminId = admins[0]?.is_active ? admins[0].id : null;
+      const admin = admins[0];
+      adminId = admin?.is_active && !isPaymentDue(admin.paid_until) ? admin.id : null;
       if (adminId) {
         const workspaces = await dbSelect<AdminWorkspaceRow[]>(
           db,

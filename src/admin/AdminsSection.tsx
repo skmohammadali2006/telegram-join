@@ -7,13 +7,34 @@ import {
   updateAdmin,
   type WorkspaceSummary,
 } from "../lib/adminApi";
-import { formatNumber, formatRelativeTime } from "../lib/format";
-import { PageHead, RefreshButton, type RangeDays } from "./ui";
+import { formatDay, formatMoney, formatNumber, formatRelativeTime } from "../lib/format";
+import { PageHead, RefreshButton, workspaceStatusLabel, type RangeDays } from "./ui";
 
 const USERNAME_RE = /^[a-z0-9][a-z0-9_-]{2,23}$/;
+const FEE_RE = /^\d{1,7}(\.\d{1,2})?$/;
+const CURRENCY_RE = /^[A-Z]{3}$/;
 
 type Notify = (message: string, tone?: "success" | "error") => void;
-type EditorMode = "edit" | "password" | "delete";
+type EditorMode = "edit" | "password" | "payment" | "delete";
+
+function feeToCents(value: string): number | null {
+  const clean = value.trim();
+  if (!clean) return 0;
+  if (!FEE_RE.test(clean)) return null;
+  const cents = Math.round(Number(clean) * 100);
+  return Number.isSafeInteger(cents) && cents >= 0 && cents <= 100_000_000 ? cents : null;
+}
+
+function centsToInput(cents: number): string {
+  if (!Number.isFinite(cents) || cents <= 0) return "";
+  return (cents / 100).toFixed(2).replace(/\.00$/, "");
+}
+
+function datePlusDays(days: number): string {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
 
 type Props = {
   token: string;
@@ -47,6 +68,9 @@ function CreateAdminForm({
   const [password, setPassword] = useState("");
   const [telegramUrl, setTelegramUrl] = useState("");
   const [chatId, setChatId] = useState("");
+  const [monthlyFee, setMonthlyFee] = useState("");
+  const [currency, setCurrency] = useState("USD");
+  const [paidUntil, setPaidUntil] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -71,6 +95,16 @@ function CreateAdminForm({
       setError("Enter the Telegram link this admin's landing page should open.");
       return;
     }
+    const feeCents = feeToCents(monthlyFee);
+    if (feeCents === null) {
+      setError("Enter a monthly fee between 0 and 1,000,000 with up to two decimal places.");
+      return;
+    }
+    const cleanCurrency = currency.trim().toUpperCase() || "USD";
+    if (!CURRENCY_RE.test(cleanCurrency)) {
+      setError("Use a three-letter currency code such as USD.");
+      return;
+    }
 
     setBusy(true);
     setError(null);
@@ -81,6 +115,9 @@ function CreateAdminForm({
         password,
         telegram_url: telegramUrl.trim(),
         telegram_chat_id: chatId.trim(),
+        monthly_fee_cents: feeCents,
+        currency: cleanCurrency,
+        paid_until: paidUntil || null,
       });
       onCreated(`Admin @${cleanUsername} created.`);
     } catch (caught) {
@@ -209,6 +246,81 @@ function CreateAdminForm({
             Needed for private invite links. Public t.me links work without it.
           </span>
         </div>
+        <div className="field">
+          <label htmlFor="new-admin-monthly-fee">Monthly fee (optional)</label>
+          <input
+            id="new-admin-monthly-fee"
+            name="monthly_fee"
+            type="text"
+            inputMode="decimal"
+            value={monthlyFee}
+            onChange={(event) => {
+              setMonthlyFee(event.target.value);
+              if (error) setError(null);
+            }}
+            placeholder="0"
+            autoComplete="off"
+            disabled={busy}
+            aria-describedby="new-admin-monthly-fee-help"
+          />
+          <span className="field-help" id="new-admin-monthly-fee-help">
+            Recorded for the super admin ledger. It does not charge anyone.
+          </span>
+        </div>
+
+        <div className="field">
+          <label htmlFor="new-admin-currency">Currency</label>
+          <input
+            id="new-admin-currency"
+            name="currency"
+            type="text"
+            value={currency}
+            onChange={(event) => {
+              setCurrency(event.target.value.toUpperCase());
+              if (error) setError(null);
+            }}
+            placeholder="USD"
+            maxLength={3}
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
+            disabled={busy}
+            aria-describedby="new-admin-currency-help"
+          />
+          <span className="field-help" id="new-admin-currency-help">
+            Three-letter code, for example USD or INR.
+          </span>
+        </div>
+
+        <div className="field field--wide">
+          <label htmlFor="new-admin-paid-until">Paid until (optional)</label>
+          <div className="date-field">
+            <input
+              id="new-admin-paid-until"
+              name="paid_until"
+              type="date"
+              value={paidUntil}
+              onChange={(event) => {
+                setPaidUntil(event.target.value);
+                if (error) setError(null);
+              }}
+              disabled={busy}
+              aria-describedby="new-admin-paid-until-help"
+            />
+            <button
+              className="text-link text-link--button"
+              type="button"
+              onClick={() => setPaidUntil(datePlusDays(30))}
+              disabled={busy}
+            >
+              Set 30 days from today
+            </button>
+          </div>
+          <span className="field-help" id="new-admin-paid-until-help">
+            Public link stays active through this date (UTC), then pauses automatically. Leave empty for
+            no automatic pause.
+          </span>
+        </div>
       </div>
 
       {error ? (
@@ -256,6 +368,9 @@ function AdminEditor({
   const [telegramUrl, setTelegramUrl] = useState(
     workspace.is_placeholder ? "" : workspace.telegram_url,
   );
+  const [monthlyFee, setMonthlyFee] = useState(centsToInput(workspace.monthly_fee_cents));
+  const [currency, setCurrency] = useState(workspace.currency || "USD");
+  const [paidUntil, setPaidUntil] = useState(workspace.paid_until ?? "");
   const [password, setPassword] = useState("");
   const [confirmName, setConfirmName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -295,6 +410,26 @@ function AdminEditor({
         }
         await resetAdminPassword(token, workspace.id, password);
         onSaved(`Password reset for @${workspace.username}. Existing sessions were signed out.`);
+      } else if (mode === "payment") {
+        const feeCents = feeToCents(monthlyFee);
+        if (feeCents === null) {
+          setError("Enter a monthly fee between 0 and 1,000,000 with up to two decimal places.");
+          setBusy(false);
+          return;
+        }
+        const cleanCurrency = currency.trim().toUpperCase() || "USD";
+        if (!CURRENCY_RE.test(cleanCurrency)) {
+          setError("Use a three-letter currency code such as USD.");
+          setBusy(false);
+          return;
+        }
+        await updateAdmin(token, {
+          admin_id: workspace.id,
+          monthly_fee_cents: feeCents,
+          currency: cleanCurrency,
+          paid_until: paidUntil || null,
+        });
+        onSaved(`Payment details saved for @${workspace.username}.`);
       } else {
         await deleteAdmin(token, workspace.id, confirmName.trim());
         onSaved(`Admin @${workspace.username} deleted.`);
@@ -394,6 +529,77 @@ function AdminEditor({
             </span>
           </div>
         </>
+      ) : mode === "payment" ? (
+        <>
+          <p className="inline-editor__title">Payment for @{workspace.username}</p>
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor={`edit-fee-${workspace.id}`}>Monthly fee</label>
+              <input
+                id={`edit-fee-${workspace.id}`}
+                name="monthly_fee"
+                type="text"
+                inputMode="decimal"
+                value={monthlyFee}
+                onChange={(event) => {
+                  setMonthlyFee(event.target.value);
+                  if (error) setError(null);
+                }}
+                placeholder="0"
+                autoComplete="off"
+                disabled={busy}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={`edit-currency-${workspace.id}`}>Currency</label>
+              <input
+                id={`edit-currency-${workspace.id}`}
+                name="currency"
+                type="text"
+                value={currency}
+                onChange={(event) => {
+                  setCurrency(event.target.value.toUpperCase());
+                  if (error) setError(null);
+                }}
+                placeholder="USD"
+                maxLength={3}
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
+                disabled={busy}
+              />
+            </div>
+            <div className="field field--wide">
+              <label htmlFor={`edit-paid-until-${workspace.id}`}>Paid until</label>
+              <div className="date-field">
+                <input
+                  id={`edit-paid-until-${workspace.id}`}
+                  name="paid_until"
+                  type="date"
+                  value={paidUntil}
+                  onChange={(event) => {
+                    setPaidUntil(event.target.value);
+                    if (error) setError(null);
+                  }}
+                  disabled={busy}
+                  aria-describedby={`edit-paid-until-help-${workspace.id}`}
+                />
+                <button
+                  className="text-link text-link--button"
+                  type="button"
+                  onClick={() => setPaidUntil(datePlusDays(30))}
+                  disabled={busy}
+                >
+                  Set 30 days from today
+                </button>
+              </div>
+              <span className="field-help" id={`edit-paid-until-help-${workspace.id}`}>
+                Public link stays active through this date (UTC), then pauses automatically. Leave empty
+                for no automatic pause.
+              </span>
+            </div>
+          </div>
+        </>
       ) : (
         <>
           <p className="inline-editor__title">Delete @{workspace.username}</p>
@@ -433,7 +639,15 @@ function AdminEditor({
           type="submit"
           disabled={busy || (mode === "delete" && confirmName.trim() !== workspace.username)}
         >
-          {busy ? "Saving" : mode === "delete" ? "Delete admin" : mode === "password" ? "Reset password" : "Save changes"}
+          {busy
+            ? "Saving"
+            : mode === "delete"
+              ? "Delete admin"
+              : mode === "password"
+                ? "Reset password"
+                : mode === "payment"
+                  ? "Save payment"
+                  : "Save changes"}
         </button>
         <button className="btn-secondary" type="button" onClick={onCancel} disabled={busy}>
           Cancel
@@ -458,6 +672,7 @@ export function AdminsSection({
   const [editor, setEditor] = useState<{ id: string; mode: EditorMode } | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const admins = workspaces.filter((workspace) => workspace.kind === "admin");
+  const dueCount = admins.filter((workspace) => workspace.is_payment_due).length;
 
   const handleToggle = async (workspace: WorkspaceSummary) => {
     if (togglingId) return;
@@ -467,7 +682,9 @@ export function AdminsSection({
       onChanged(
         workspace.is_active
           ? `Admin @${workspace.username} paused. Their session was signed out.`
-          : `Admin @${workspace.username} resumed.`,
+          : workspace.is_payment_due
+            ? `Admin @${workspace.username} resumed manually. Their public link stays paused until the payment date is renewed.`
+            : `Admin @${workspace.username} resumed.`,
       );
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 401) {
@@ -525,8 +742,9 @@ export function AdminsSection({
           <div>
             <h2 id="admin-list-title">Admin accounts</h2>
             <p>
-              {admins.length} {admins.length === 1 ? "admin account" : "admin accounts"}. Paused accounts
-              cannot sign in and stop counting clicks.
+              {admins.length} {admins.length === 1 ? "admin account" : "admin accounts"}.
+              {dueCount > 0 ? ` ${dueCount} past the payment date.` : ""} Paused accounts cannot sign in;
+              paused or payment-due accounts stop counting public clicks.
             </p>
           </div>
         </div>
@@ -549,6 +767,7 @@ export function AdminsSection({
                 <tr>
                   <th scope="col">Admin</th>
                   <th scope="col">Status</th>
+                  <th scope="col">Payment</th>
                   <th scope="col">Telegram link</th>
                   <th scope="col" className="num">Total clicks</th>
                   <th scope="col" className="num">Last {days} days</th>
@@ -610,6 +829,7 @@ function AdminRows({
   onToggle: () => void;
   onUnauthorized: () => void;
 }) {
+  const status = workspaceStatusLabel(workspace);
   return (
     <>
       <tr>
@@ -617,7 +837,17 @@ function AdminRows({
           <span className="cell-title">{workspace.display_name}</span>
           <span className="cell-sub">@{workspace.username}</span>
         </td>
-        <td>{workspace.is_active ? "Active" : <span className="state-paused">Paused</span>}</td>
+        <td>{status === "Active" ? "Active" : <span className="state-paused">{status}</span>}</td>
+        <td>
+          <span className="cell-title">
+            {workspace.paid_until ? `Paid until ${formatDay(workspace.paid_until)}` : "No payment date"}
+          </span>
+          <span className="cell-sub">
+            {workspace.monthly_fee_cents > 0
+              ? `${formatMoney(workspace.monthly_fee_cents, workspace.currency)} per month`
+              : "No fee recorded"}
+          </span>
+        </td>
         <td>
           <span className="mono-cell" title={workspace.telegram_url}>
             {workspace.is_placeholder
@@ -650,6 +880,14 @@ function AdminRows({
             <button
               className="btn-secondary btn-secondary--compact"
               type="button"
+              onClick={() => onEdit("payment")}
+              aria-expanded={isEditing && editor?.mode === "payment"}
+            >
+              Payment
+            </button>
+            <button
+              className="btn-secondary btn-secondary--compact"
+              type="button"
               onClick={() => onEdit("password")}
               aria-expanded={isEditing && editor?.mode === "password"}
             >
@@ -676,7 +914,7 @@ function AdminRows({
       </tr>
       {isEditing && editor ? (
         <tr className="editor-row">
-          <td colSpan={7}>
+          <td colSpan={8}>
             <AdminEditor
               key={`${workspace.id}-${editor.mode}`}
               workspace={workspace}

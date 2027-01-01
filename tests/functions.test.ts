@@ -32,6 +32,12 @@ function utcDayStart(date = new Date()) {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
 }
 
+function isoDayOffset(days) {
+  const day = utcDayStart();
+  day.setUTCDate(day.getUTCDate() + days);
+  return day.toISOString().slice(0, 10);
+}
+
 function rangeStart(days) {
   const start = utcDayStart();
   start.setUTCDate(start.getUTCDate() - (days - 1));
@@ -201,7 +207,8 @@ function createBackend(overrides = {}) {
         case "record_admin_click": {
           const admin = state.admins.find((row) => row.id === args.p_admin_id);
           const workspace = state.adminWorkspaces.find((row) => row.admin_id === args.p_admin_id);
-          if (!admin?.is_active || !workspace) {
+          const paymentDue = Boolean(admin?.paid_until && admin.paid_until < isoDayOffset(0));
+          if (!admin?.is_active || paymentDue || !workspace) {
             return json([{ counted: false, click_total: null }]);
           }
           workspace.total_clicks = Number(workspace.total_clicks) + 1;
@@ -340,6 +347,9 @@ function createBackend(overrides = {}) {
             telegram_chat_id: body.telegram_chat_id ?? null,
             is_active: body.is_active ?? true,
             session_version: body.session_version ?? 1,
+            paid_until: body.paid_until ?? null,
+            monthly_fee_cents: body.monthly_fee_cents ?? 0,
+            currency: body.currency ?? "USD",
             created_at: body.created_at ?? now,
             updated_at: body.updated_at ?? now,
             last_login_at: null,
@@ -449,6 +459,9 @@ async function seedAdmin(state, overrides = {}) {
     telegram_chat_id: overrides.telegram_chat_id ?? null,
     is_active: overrides.is_active ?? true,
     session_version: overrides.session_version ?? 1,
+    paid_until: overrides.paid_until ?? null,
+    monthly_fee_cents: overrides.monthly_fee_cents ?? 0,
+    currency: overrides.currency ?? "USD",
     created_at: now,
     updated_at: now,
     last_login_at: null,
@@ -876,6 +889,208 @@ test("super admin creates, updates, resets and deletes admin accounts with hashe
   assert.equal(deleted.status, 200);
   assert.equal(state.admins.length, 0);
   assert.equal(state.adminWorkspaces.length, 0);
+});
+
+test("payment schedule pauses public clicks while the dashboard session keeps working", async () => {
+  const { state, fetchImpl } = createBackend({
+    settingsUrl: "https://t.me/primary_channel",
+    admins: [],
+    adminWorkspaces: [],
+    events: [],
+  });
+  const token = await login(fetchImpl);
+
+  // Validation rejects impossible dates, fractional cents, negative fees and bad currency codes.
+  for (const [field, value, code] of [
+    ["paid_until", "2027-02-30", "invalid_paid_until"],
+    ["monthly_fee_cents", -1, "invalid_monthly_fee"],
+    ["monthly_fee_cents", 12.5, "invalid_monthly_fee"],
+    ["currency", "US", "invalid_currency"],
+  ]) {
+    const invalid = await handleAdmin(
+      adminRequest({
+        action: "create-admin",
+        username: "pay_ops",
+        display_name: "Pay Ops",
+        password: "pay-ops-password-123",
+        telegram_url: "https://t.me/pay_ops_channel",
+        [field]: value,
+      }, { token }),
+      BASE_ENV,
+      fetchImpl,
+    );
+    assert.equal(invalid.status, 422, field);
+    assert.equal((await invalid.json()).error, code);
+  }
+
+  // Creating an admin with an already-expired date pauses the public link right away.
+  const createdResponse = await handleAdmin(
+    adminRequest({
+      action: "create-admin",
+      username: "pay_ops",
+      display_name: "Pay Ops",
+      password: "pay-ops-password-123",
+      telegram_url: "https://t.me/pay_ops_channel",
+      paid_until: isoDayOffset(-1),
+      monthly_fee_cents: 4999,
+      currency: "inr",
+    }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(createdResponse.status, 201);
+  const { admin } = await createdResponse.json();
+  assert.equal(admin.paid_until, isoDayOffset(-1));
+  assert.equal(admin.monthly_fee_cents, 4999);
+  assert.equal(admin.currency, "INR");
+  assert.equal(admin.is_payment_due, true);
+  assert.equal(admin.is_public_active, false);
+  const adminId = admin.id;
+
+  // The admin can still sign in to see their analytics while payment is due.
+  const adminToken = await loginAs(fetchImpl, "pay_ops", "pay-ops-password-123");
+  const dueOverviewResponse = await handleAdmin(
+    adminRequest({ action: "overview", days: 14 }, { token: adminToken }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(dueOverviewResponse.status, 200);
+  const dueOverview = (await dueOverviewResponse.json()).overview;
+  assert.equal(dueOverview.workspace.paid_until, isoDayOffset(-1));
+  assert.equal(dueOverview.workspace.is_payment_due, true);
+
+  // Invalid payment updates are rejected without touching the saved values.
+  const invalidUpdate = await handleAdmin(
+    adminRequest({ action: "update-admin", admin_id: adminId, paid_until: "2027-02-30" }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(invalidUpdate.status, 422);
+  assert.equal((await invalidUpdate.json()).error, "invalid_paid_until");
+
+  const overviewResponse = await handleAdmin(
+    adminRequest({ action: "super-overview", days: 30 }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  const { overview } = await overviewResponse.json();
+  const summary = overview.workspaces.find((workspace) => workspace.id === adminId);
+  assert.equal(summary.is_payment_due, true);
+  assert.equal(summary.is_public_active, false);
+  assert.equal(summary.monthly_fee_cents, 4999);
+  assert.equal(summary.currency, "INR");
+  assert.equal(overview.totals.payment_due_workspaces, 1);
+  assert.equal(overview.totals.active_workspaces, 1, "only the primary page is publicly active");
+
+  // Overdue public link falls back to the generic destination and does not count.
+  const overdue = await handleTrackClick(
+    clickRequest({}, JSON.stringify({ admin: "pay_ops" })),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(overdue.status, 200);
+  assert.deepEqual(await overdue.json(), { url: "https://t.me/from_env", tracked: false, clicks: null });
+  assert.equal(state.adminWorkspaces[0].total_clicks, 0);
+
+  // Renewing through today reactivates the public link and counts the recorded fee.
+  const renewed = await handleAdmin(
+    adminRequest({
+      action: "update-admin",
+      admin_id: adminId,
+      paid_until: isoDayOffset(0),
+      monthly_fee_cents: 5000,
+      currency: "usd",
+    }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(renewed.status, 200);
+  const renewedBody = await renewed.json();
+  assert.equal(renewedBody.admin.paid_until, isoDayOffset(0));
+  assert.equal(renewedBody.admin.monthly_fee_cents, 5000);
+  assert.equal(renewedBody.admin.currency, "USD");
+  assert.equal(renewedBody.admin.is_payment_due, false);
+  assert.equal(renewedBody.admin.is_public_active, true);
+
+  const activeClick = await handleTrackClick(
+    clickRequest({}, JSON.stringify({ admin: "pay_ops" })),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(activeClick.status, 200);
+  assert.deepEqual(await activeClick.json(), {
+    url: "https://t.me/pay_ops_channel",
+    tracked: true,
+    clicks: 1,
+  });
+  assert.equal(state.adminWorkspaces[0].total_clicks, 1);
+
+  const afterRenewal = await handleAdmin(
+    adminRequest({ action: "super-overview", days: 30 }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  const afterBody = await afterRenewal.json();
+  assert.equal(afterBody.overview.totals.payment_due_workspaces, 0);
+  assert.equal(afterBody.overview.totals.active_workspaces, 2);
+
+  // Manual pause and resume still work independently of an overdue date.
+  const expiredAgain = await handleAdmin(
+    adminRequest({ action: "update-admin", admin_id: adminId, paid_until: isoDayOffset(-1) }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(expiredAgain.status, 200);
+  assert.equal((await expiredAgain.json()).admin.is_public_active, false);
+  const paused = await handleAdmin(
+    adminRequest({ action: "update-admin", admin_id: adminId, is_active: false }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(paused.status, 200);
+  const pausedBody = (await paused.json()).admin;
+  assert.equal(pausedBody.is_active, false);
+  assert.equal(pausedBody.is_public_active, false);
+  const resumed = await handleAdmin(
+    adminRequest({ action: "update-admin", admin_id: adminId, is_active: true }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(resumed.status, 200);
+  const resumedBody = (await resumed.json()).admin;
+  assert.equal(resumedBody.is_active, true);
+  assert.equal(resumedBody.is_payment_due, true);
+  assert.equal(resumedBody.is_public_active, false, "resuming cannot bypass an overdue payment date");
+  const pausedClick = await handleTrackClick(
+    clickRequest({}, JSON.stringify({ admin: "pay_ops" })),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.deepEqual(await pausedClick.json(), { url: "https://t.me/from_env", tracked: false, clicks: null });
+  assert.equal(state.adminWorkspaces[0].total_clicks, 1);
+
+  // Clearing the payment date removes automatic expiry without affecting manual pause.
+  const cleared = await handleAdmin(
+    adminRequest({ action: "update-admin", admin_id: adminId, paid_until: null, monthly_fee_cents: 0 }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(cleared.status, 200);
+  const clearedBody = (await cleared.json()).admin;
+  assert.equal(clearedBody.paid_until, null);
+  assert.equal(clearedBody.is_payment_due, false);
+  assert.equal(clearedBody.is_public_active, true);
+  const clearedClick = await handleTrackClick(
+    clickRequest({}, JSON.stringify({ admin: "pay_ops" })),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(clearedClick.status, 200);
+  assert.deepEqual(await clearedClick.json(), {
+    url: "https://t.me/pay_ops_channel",
+    tracked: true,
+    clicks: 2,
+  });
 });
 
 test("super overview aggregates every workspace and workspace detail drills into one admin", async () => {

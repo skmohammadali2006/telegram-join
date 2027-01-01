@@ -14,6 +14,22 @@ export function formatNumber(value: number): string {
   return numberFormatter.format(Math.max(0, Math.trunc(value)));
 }
 
+export function formatMoney(cents: number, currency = "USD"): string {
+  const safeCents = Math.max(0, Math.trunc(Number.isFinite(cents) ? cents : 0));
+  const amount = safeCents / 100;
+  const whole = safeCents % 100 === 0;
+  try {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: currency || "USD",
+      minimumFractionDigits: whole ? 0 : 2,
+      maximumFractionDigits: whole ? 0 : 2,
+    }).format(amount);
+  } catch {
+    return `${numberFormatter.format(amount)} ${currency || "USD"}`;
+  }
+}
+
 export function formatJoinRate(joins: number | null, clicks: number): string {
   if (joins === null || clicks <= 0) return "—";
   const rate = (joins / clicks) * 100;

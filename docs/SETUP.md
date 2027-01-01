@@ -1,9 +1,9 @@
 # Setup & deployment guide
 
 This guide takes you from a fresh clone to a live landing page, a working
-`/admin` dashboard with multiple admin workspaces and a super admin console,
-and a Supabase backend in about 20 minutes. Steps 1–5 are required; step 6
-(Telegram joins) is optional and can be added later.
+`/admin` dashboard with multiple admin workspaces, a super admin console with
+payment-date auto-pause, and a Supabase backend in about 20 minutes. Steps 1–5
+are required; step 6 (Telegram joins) is optional and can be added later.
 
 **What you need**
 
@@ -33,12 +33,13 @@ and a Supabase backend in about 20 minutes. Steps 1–5 are required; step 6
 
 ## 2. Create the database schema
 
-Apply both migrations in `supabase/migrations/` in filename order:
+Apply all migrations in `supabase/migrations/` in filename order:
 
 | Migration | What it adds |
 | --- | --- |
 | `20270101000000_init.sql` | Core tables (`app_settings`, `stats`, `click_events`, `click_rate_limits`, `admin_login_attempts`), RLS, `record_click`, `get_daily_clicks` |
 | `20270101010000_super_admin.sql` | `admins` and `admin_workspaces` tables, `click_events.admin_id`, attribution and analytics RPCs |
+| `20270101020000_admin_payments.sql` | `admins.paid_until`, `monthly_fee_cents` and `currency`; updates `record_admin_click` to reject overdue payment dates |
 
 Final objects:
 
@@ -49,11 +50,11 @@ Final objects:
 | `click_events` | One anonymous row per counted click (country, device, referrer, optional `admin_id`) |
 | `click_rate_limits` | Short-lived per-IP rate-limit windows (salted hash, never a raw IP) |
 | `admin_login_attempts` | Login throttling and audit trail (salted IP hash and username) |
-| `admins` | Admin accounts with PBKDF2 hashes, active flag, session version and chat ID |
+| `admins` | Admin accounts with PBKDF2 hashes, active flag, session version, chat ID, paid-until date, monthly fee and currency |
 | `admin_workspaces` | Per-admin Telegram link and click/join counters |
 | `record_click(...)` | Atomically rate-limits and counts a primary click; prunes old rows |
 | `get_daily_clicks(...)` | UTC click totals for the primary chart |
-| `record_admin_click(...)` | Same as `record_click`, attributed to one active admin workspace |
+| `record_admin_click(...)` | Same as `record_click`, attributed to one active admin workspace whose payment date is current or unset |
 | `get_workspace_daily_clicks(...)`, `get_workspace_hourly(...)`, `get_workspace_breakdowns(...)`, `get_workspace_summaries(...)` | Per-workspace analytics used by the admin and super admin dashboards |
 | `get_super_daily_clicks(...)`, `get_super_hourly(...)`, `get_super_breakdowns(...)` | Combined analytics across the primary page and all workspaces |
 
@@ -72,8 +73,10 @@ supabase db push
 Open **SQL Editor → New query**, paste the full contents of
 [`20270101000000_init.sql`](../supabase/migrations/20270101000000_init.sql)
 and click **Run**. Then repeat with
-[`20270101010000_super_admin.sql`](../supabase/migrations/20270101010000_super_admin.sql).
-Run them in that order; both are written to be safe to run more than once.
+[`20270101010000_super_admin.sql`](../supabase/migrations/20270101010000_super_admin.sql)
+and finally
+[`20270101020000_admin_payments.sql`](../supabase/migrations/20270101020000_admin_payments.sql).
+Run them in that order; all three are written to be safe to run more than once.
 
 ### Verify
 
@@ -94,6 +97,16 @@ These should both work and return zero rows initially:
 ```sql
 select * from public.admins;
 select * from public.admin_workspaces;
+```
+
+The `admins` table should include `paid_until`, `monthly_fee_cents` and
+`currency` columns after the third migration runs:
+
+```sql
+select column_name
+from information_schema.columns
+where table_schema = 'public' and table_name = 'admins'
+  and column_name in ('paid_until', 'monthly_fee_cents', 'currency');
 ```
 
 The migrations also add `public.stats` to the `supabase_realtime` publication
@@ -142,7 +155,7 @@ A healthy deployment counts that click and returns the seeded placeholder URL:
 ```
 
 If you get `"tracked": false`, the function could not reach the database. Check
-that both migrations ran and that the functions were deployed in the same
+that all three migrations ran and that the functions were deployed in the same
 project.
 
 ---
@@ -450,7 +463,9 @@ Admin accounts are created from the dashboard; there is no public sign-up.
 2. Open the **Admins** tab and choose **New admin**.
 3. Fill in display name, username, a password of 10 to 128 characters, the
    admin's Telegram link, and optionally a Telegram chat ID for private invite
-   links.
+   links. You can also set the agreed monthly fee, its three-letter currency
+   code (for example USD or INR), and a **Paid until** date. The fee is a
+   private ledger entry only; nothing is charged automatically.
 4. Share the admin's username and password privately, plus their public link
    from **Settings → Public landing page**:
    `https://<your-site>/?admin=<username>`.
@@ -461,13 +476,23 @@ From **Admins**, the super admin can:
   workspace in the Analytics tab with daily and hourly charts, device, country
   and referrer breakdowns, and recent clicks for the chosen range.
 - **Edit**: change display name, Telegram link or chat ID.
+- **Payment**: set the monthly fee, currency and paid-until date. The public
+  link stays active through the paid-until date in UTC. Once that date passes,
+  the link automatically falls back to the generic destination without counting
+  clicks and the admin appears as **Payment due** in the ledger and Overview.
+  Set a new future date to renew it; clear the date for no automatic pause.
 - **Password**: set a new password; existing sessions for that admin are signed
   out immediately.
-- **Pause / Resume**: pause blocks sign-in and stops their public link from
-  counting or redirecting to their workspace. Resume restores access.
+- **Pause / Resume**: manual pause blocks sign-in and stops the public link from
+  counting or redirecting to their workspace. Resume restores access, but an
+  overdue payment date still keeps the public link paused until renewed.
 - **Delete**: requires typing the admin's username to confirm. The account,
   workspace stats and attributed clicks are deleted in a cascade; the primary
   page is untouched.
+
+Payment-due admins can still sign in and view their analytics unless their
+account is manually paused; their Settings page shows a notice that the public
+link is paused until the super admin renews the date.
 
 Each admin who signs in at `/admin` sees only their own workspace's Overview,
 Analytics, Activity and Settings. Their Settings page shows their public
@@ -488,6 +513,9 @@ Analytics, Activity and Settings. Their Settings page shows their public
 - [ ] Signing in as that admin shows only their data and hides the **Admins** tab.
 - [ ] Pausing the admin signs out their session and makes their public link fall back to the generic destination without counting.
 - [ ] Deleting the admin removes the account and its clicks while the primary page totals stay intact.
+- [ ] Setting that admin's **Paid until** date to yesterday makes `/?admin=<username>` fall back to the generic destination without counting, and marks the account **Payment due** in **Admins** and **Overview**.
+- [ ] Renewing the date to today or later restores `/?admin=<username>` redirects and click counting; clearing the date removes automatic expiry.
+- [ ] Manually pausing an admin still signs them out and blocks login, even if their payment date is current.
 - [ ] With a bot connected, **Sync now** updates **Telegram joins**; primary join/leave updates arrive automatically when the webhook is registered.
 - [ ] After 8 hours, `/admin` asks you to sign in again.
 - [ ] `pnpm test:all` and `pnpm build` pass on your machine.
@@ -498,13 +526,13 @@ Analytics, Activity and Settings. Their Settings page shows their public
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| Landing button opens `t.me/your_channel` | Still using the placeholder, or an unknown/paused `?admin=` slug | Save a real link for the workspace (or set `TELEGRAM_INVITE_URL`); check the admin is active |
-| Clicks are not counted | Functions or migrations not deployed, or frontend env vars missing/wrong | Apply both migrations, run `supabase functions deploy`, check the curl from step 3 returns `"tracked": true`, and rebuild with the right `VITE_*` vars |
-| Clicks on `/?admin=name` are not counted | Admin slug has a typo, the admin is paused, or the workspace link is still the placeholder | Copy the link from that admin's Settings or the super admin's Admins editor; confirm the admin is Active |
+| Landing button opens `t.me/your_channel` | Still using the placeholder, or an unknown/paused/payment-due `?admin=` slug | Save a real link for the workspace (or set `TELEGRAM_INVITE_URL`); check the admin is active and not past the paid-until date |
+| Clicks are not counted | Functions or migrations not deployed, or frontend env vars missing/wrong | Apply all three migrations, run `supabase functions deploy`, check the curl from step 3 returns `"tracked": true`, and rebuild with the right `VITE_*` vars |
+| Clicks on `/?admin=name` are not counted | Admin slug has a typo, the admin is paused, the paid-until date has passed, or the workspace link is still the placeholder | Copy the link from that admin's Settings or the super admin's Admins editor; confirm the admin is Active and renew the Payment date in **Admins** if it is due |
 | `/admin` says "isn't connected to Supabase yet" | `VITE_*` vars missing at build time | Set them in your host's env settings (repository variables on GitHub) and redeploy; Vite bakes them in at build time |
 | Page is blank or unstyled on GitHub Pages | Site was built with the wrong `VITE_BASE` for its URL | Leave the workflow default (`/<repo>/`) for project pages, or set `VITE_BASE` to `/` for a custom domain root, then rebuild |
 | `/admin` says "Admin access is not configured yet" | `ADMIN_PASSWORD` or `ADMIN_SESSION_SECRET` missing, or secret shorter than 32 characters | Set both in Supabase secrets, redeploy, sign in again |
-| "That username or password isn't right" | Wrong username/password, or the admin account is paused | Use the exact username; the super admin username is `ADMIN_USERNAME` (default `admin`); resume paused admins in **Admins** |
+| "That username or password isn't right" | Wrong username/password, or the admin account is manually paused | Use the exact username; the super admin username is `ADMIN_USERNAME` (default `admin`); resume paused admins in **Admins** |
 | "Couldn't reach the server" on login | Functions not deployed, or `ALLOWED_ORIGINS` does not include this site | Deploy functions; add the site's origin to `ALLOWED_ORIGINS` |
 | "The admin function isn't deployed yet" (404) | `admin` function missing | `supabase functions deploy` |
 | Login says "Too many attempts" | 8 failed sign-ins from one IP within 15 minutes | Wait 15 minutes |
@@ -539,8 +567,9 @@ Analytics, Activity and Settings. Their Settings page shows their public
   `is_active` is false or `session_version` changes, and a regular admin's
   `overview`, link editor and join sync only ever touch their own workspace.
 - **Attribution cannot cross workspaces.** `track-click` only records against an
-  active admin resolved from the username; unknown or paused slugs return the
-  generic destination with `tracked: false` and touch no counters.
+  active admin with a current payment date resolved from the username; unknown,
+  paused or overdue slugs return the generic destination with `tracked: false`
+  and touch no counters. `record_admin_click` repeats the same check in SQL.
 - **Secrets stay server-side.** `service_role`, `ADMIN_PASSWORD`,
   `ADMIN_SESSION_SECRET`, `IP_HASH_SALT`, bot token and webhook secret exist
   only in Supabase secrets. `.gitignore` excludes `.env*` (except templates) and
