@@ -297,8 +297,12 @@ async function resolveBotUsername(token: string, fetchImpl: FetchLike): Promise<
   return username;
 }
 
-async function channelMetaPatch(url: string, fetchImpl: FetchLike): Promise<Record<string, unknown>> {
-  const info = await fetchTelegramChannelInfo(url, fetchImpl);
+async function channelMetaPatch(
+  url: string,
+  fetchImpl: FetchLike,
+  privateChat?: { chatId: string | null; botToken: string | null; photoProxyBaseUrl?: string | null },
+): Promise<Record<string, unknown>> {
+  const info = await fetchTelegramChannelInfo(url, fetchImpl, privateChat);
   return {
     channel_title: info.title,
     channel_description: info.description,
@@ -633,7 +637,7 @@ async function handleUpdateLink(
   }
 
   const now = new Date().toISOString();
-  const meta = await channelMetaPatch(normalized, fetchImpl);
+  let privateChatId = actor.admin?.telegram_chat_id ?? null;
 
   if (actor.admin && "telegram_chat_id" in body) {
     const chatIdResult = validateChatId(body.telegram_chat_id);
@@ -646,11 +650,31 @@ async function handleUpdateLink(
         "Enter a numeric chat ID such as -1001234567890 or a public @channel username.",
       );
     }
+    privateChatId = chatIdResult.value;
+  }
+
+  // Fetch private channel details while the admin saves the destination. This
+  // stores the title, description and photo before anyone opens the public page.
+  const meta = await channelMetaPatch(
+    normalized,
+    fetchImpl,
+    actor.admin
+      ? {
+          chatId: privateChatId,
+          botToken: env.TELEGRAM_BOT_TOKEN?.trim() || null,
+          photoProxyBaseUrl: env.SUPABASE_URL
+            ? `${env.SUPABASE_URL}/functions/v1/telegram-photo`
+            : null,
+        }
+      : undefined,
+  );
+
+  if (actor.admin && "telegram_chat_id" in body) {
     await dbUpdate(
       db,
       "admins",
       `id=eq.${actor.admin.id}`,
-      { telegram_chat_id: chatIdResult.value, updated_at: now },
+      { telegram_chat_id: privateChatId, updated_at: now },
       fetchImpl,
     );
   }
