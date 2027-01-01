@@ -4,7 +4,7 @@ import { fallbackTelegramUrl } from "../lib/config";
 import {
   normalizeAdminSlug,
   requestPublicChannelFallback,
-  requestTelegramDestination,
+  recordTelegramClick,
   requestTelegramPreview,
 } from "../lib/track";
 import { publicTelegramAvatarUrl } from "../lib/telegram";
@@ -48,6 +48,7 @@ export function LandingPage() {
   const [channelTitle, setChannelTitle] = useState<string | null>(null);
   const [channelDescription, setChannelDescription] = useState<string | null>(null);
   const [channelPhotoUrl, setChannelPhotoUrl] = useState<string | null>(null);
+  const [telegramUrl, setTelegramUrl] = useState<string | null>(null);
   const [logoFailed, setLogoFailed] = useState(false);
   const openingRef = useRef(false);
   const adminSlugRef = useRef<string | null>(readAdminSlug());
@@ -57,6 +58,7 @@ export function LandingPage() {
     void (async () => {
       const preview = await requestTelegramPreview(adminSlugRef.current);
       if (!active || !preview) return;
+      setTelegramUrl(preview.url);
       setChannelTitle(preview.title);
       setChannelDescription(preview.description);
       setLogoFailed(false);
@@ -97,8 +99,7 @@ export function LandingPage() {
   }, []);
 
   const handleJoin = (event: MouseEvent<HTMLAnchorElement>) => {
-    // Respect modified clicks (new tab, copy link, etc.) and let the anchor's
-    // href handle them with the fallback Telegram destination.
+    // Respect modified clicks (new tab, copy link, etc.).
     if (
       event.defaultPrevented ||
       event.button !== 0 ||
@@ -110,15 +111,18 @@ export function LandingPage() {
       return;
     }
 
-    event.preventDefault();
-    if (openingRef.current) return;
+    // Never send an admin visitor to the global fallback channel. Their own
+    // workspace URL must first be resolved by the preview request.
+    if (!telegramUrl && adminSlugRef.current) {
+      event.preventDefault();
+      return;
+    }
+
     openingRef.current = true;
     setOpening(true);
-
-    void (async () => {
-      const destination = await requestTelegramDestination(adminSlugRef.current);
-      window.location.assign(destination);
-    })();
+    recordTelegramClick(adminSlugRef.current);
+    // Let the anchor navigate to the exact URL returned by the workspace
+    // preview. Tracking is fire-and-forget and cannot replace the destination.
   };
 
   return (
@@ -161,7 +165,7 @@ export function LandingPage() {
           <div className="landing__cta">
             <a
               className="join-button"
-              href={fallbackTelegramUrl}
+              href={telegramUrl ?? (adminSlugRef.current ? undefined : fallbackTelegramUrl)}
               onClick={handleJoin}
               aria-busy={opening}
               data-opening={opening ? "true" : undefined}
