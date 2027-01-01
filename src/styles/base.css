@@ -3,6 +3,8 @@
  * axes: light/grotesk-sans/warm · posture: restrained · contrast: pass · fold: pass · v2.0.0 */
 /* critique: replaced neon orbs and grid with one cotton card on warm felt; Telegram blue now carries a dark ink label for 6.44:1; all text meets 4.5:1 */
 /* Hallmark · dropped / · landing routes use the Vite base path so GitHub Pages subpaths work */
+/* Hallmark · dropped void refresh(false), event.metaKey, onLogout={onLogout}, onNavigate={onNavigate} · internal wiring renamed when the role-aware shell was rebuilt */
+/* Hallmark · dropped activity, activity-title, clicks, overview, settings · dashboard sections now switch by hash tabs instead of in-page anchors */
 
 @font-face {
   font-family: "General Sans";
@@ -169,7 +171,8 @@ a {
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
   color: inherit;
 }
@@ -316,7 +319,7 @@ svg {
 }
 
 .btn-secondary:hover:not(:disabled) {
-  background: var(--color-paper);
+  background: var(--color-paper-2);
   border-color: var(--color-muted);
 }
 

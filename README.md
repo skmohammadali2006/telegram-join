@@ -1,19 +1,19 @@
 # Telegram Join
 
 A minimal landing page that does one thing: send visitors to your Telegram.
-It ships with a password-protected admin dashboard that counts every click and
-tracks your chat's member count, and it deploys to GitHub Pages out of the box.
+It ships with a role-aware admin dashboard for multiple admins, a super admin
+console that manages them and compares their performance, and a Supabase
+backend. It deploys to GitHub Pages out of the box.
 
 ```
-  Landing (/)                      Admin (/admin)                  Supabase
- ┌────────────────────┐           ┌──────────────────────┐       ┌─────────────────────┐
- │  Join us on        │  click    │  Total clicks        │       │  track-click  (fn)  │
- │  Telegram.         │ ────────▶ │  Telegram joins      │ ◀──── │  admin        (fn)  │
- │  [ Join on Telegram ] ───────▶ │  Join rate           │ live  │  telegram-webhook   │
- └────────────────────┘  t.me/…   │  14-day chart        │       │  Postgres + RLS     │
-                                   │  Recent activity     │       │  Realtime on stats  │
-                                   │  Link editor         │       └─────────────────────┘
-                                   └──────────────────────┘
+  Landing (/?admin=slug)              Admin (/admin)                    Supabase
+ ┌──────────────────────┐           ┌───────────────────────────┐      ┌──────────────────────┐
+ │  Join us on          │  click    │  Overview · Analytics     │      │  track-click  (fn)   │
+ │  Telegram.           │ ────────▶ │  Activity · Admins        │ ◀─── │  admin        (fn)   │
+ │  [ Join on Telegram ] ───────▶   │  Settings                 │ live │  telegram-webhook    │
+ └──────────────────────┘  t.me/…   │  (role-aware per account) │      │  Postgres + RLS      │
+                                    └───────────────────────────┘      │  Realtime on stats   │
+                                                                       └──────────────────────┘
 ```
 
 ## Highlights
@@ -26,16 +26,23 @@ tracks your chat's member count, and it deploys to GitHub Pages out of the box.
   `track-click` function for the live destination, waits at most ~0.9 s, then
   sends the visitor on their way. If the backend is down, it falls back to the
   URL baked into the build.
-- **Real-time admin dashboard.** Live KPI cards (total clicks, Telegram joins,
-  join rate), a 14-day bar chart, recent activity, and a link editor that takes
-  effect immediately — no redeploy. Counts stream in over Supabase Realtime,
-  with a 20-second poll as a fallback.
-- **Password protection without user accounts.** A single `ADMIN_PASSWORD`
-  lives only in Supabase secrets. Successful login returns an 8-hour
-  HMAC-signed session token; failed attempts are throttled per hashed IP.
-- **Optional Telegram joins.** Connect a bot and the dashboard shows your
-  chat's current member count, refreshed by **Sync now** or automatically via
-  Telegram's `chat_member` webhook.
+- **Multi-admin workspaces.** Every admin account gets its own landing link
+  (`/?admin=<username>`), Telegram destination, click totals and join count.
+  The super admin sees the primary page and every admin workspace side by side.
+- **Super admin console.** Sign in with the super admin username and password
+  to create admins, edit their landing links and chat IDs, reset passwords,
+  pause or resume access, and delete an account together with its history.
+  Drill into any workspace for daily and hourly charts, device, country and
+  referrer breakdowns, and recent clicks.
+- **Detailed analytics per workspace.** Every signed-in user gets a range
+  picker (7, 14, 30 or 90 days), a daily bar chart, an hourly chart,
+  breakdowns, and a recent activity ledger, all with loading, empty, error and
+  full states.
+- **Real-time counts.** The primary page updates over Supabase Realtime, and
+  every workspace refreshes on a 20-second safety poll and when the tab wakes.
+- **Optional Telegram joins.** Join counts come from the Telegram Bot API.
+  The primary page uses `TELEGRAM_CHAT_ID` plus the webhook; admin workspaces
+  use a per-account chat ID (or a public `t.me/username` link) and **Sync now**.
 - **Privacy-conscious by design.** Clicks are anonymous: no IP addresses, no
   cookies, no IDs. Only country, device label and referrer hostname are stored,
   and old rows are pruned automatically.
@@ -44,7 +51,7 @@ tracks your chat's member count, and it deploys to GitHub Pages out of the box.
 
 React 19 · Vite 7 · TypeScript 5.9 · handcrafted CSS · Supabase Postgres, Edge
 Functions (Deno) and Realtime · Telegram Bot API (optional) · GitHub Pages.
-No UI framework, no router, no analytics SDK.
+No UI framework, no router, no chart library, no analytics SDK.
 
 ## Quick start
 
@@ -60,9 +67,9 @@ pnpm dev
 The landing page works even before Supabase is configured, using
 `VITE_TELEGRAM_URL`. To make clicks count and `/admin` sign in, follow the
 **[setup and deployment guide](docs/SETUP.md)**: it walks through creating the
-Supabase project, applying the migration, deploying the three Edge Functions,
-setting secrets, connecting a Telegram bot, and deploying to GitHub Pages
-(Vercel and Netlify are also supported).
+Supabase project, applying both migrations, deploying the three Edge Functions,
+setting secrets (including the super admin login), connecting a Telegram bot,
+and deploying to GitHub Pages (Vercel and Netlify are also supported).
 
 ## Scripts
 
@@ -73,7 +80,7 @@ setting secrets, connecting a Telegram bot, and deploying to GitHub Pages
 | `pnpm preview` | Serve the production build locally at `/telegram-join/` |
 | `pnpm typecheck` | Run `tsc --noEmit` |
 | `pnpm test` | Unit and function tests (Node's built-in test runner, no extra deps) |
-| `pnpm test:db` | Apply the migrations to an in-process Postgres (PGlite) and verify RLS, RPCs, rate limiting and analytics |
+| `pnpm test:db` | Apply both migrations to an in-process Postgres (PGlite) and verify RLS, RPCs, rate limiting, attribution and cascade deletes |
 | `pnpm test:all` | `test` + `test:db` |
 | `pnpm set-webhook` | Register the Telegram webhook; add `--info` or `--delete` |
 
@@ -83,19 +90,23 @@ setting secrets, connecting a Telegram bot, and deploying to GitHub Pages
 .
 ├── src/
 │   ├── pages/
-│   │   ├── LandingPage.tsx      # The one-CTA landing page
+│   │   ├── LandingPage.tsx      # The one-CTA landing page (+ ?admin= attribution)
 │   │   └── AdminPage.tsx        # /admin session handling + route switch
 │   ├── admin/
-│   │   ├── AdminLogin.tsx       # Password login
-│   │   ├── AdminShell.tsx       # Sidebar + mobile bar
-│   │   ├── AdminDashboard.tsx   # KPIs, activity, link editor, join sync
-│   │   └── ClickChart.tsx       # Accessible 14-day bar chart
+│   │   ├── AdminLogin.tsx       # Username + password login
+│   │   ├── AdminShell.tsx       # Top bar + section tabs (top menu under 60rem)
+│   │   ├── AdminDashboard.tsx   # Role-aware data loading, range and hash routing
+│   │   ├── sections.tsx         # Overview, Analytics, Activity, Settings
+│   │   ├── AdminsSection.tsx    # Super admin: create, edit, pause, reset, delete
+│   │   ├── ui.tsx               # Shared figures, range picker, hourly chart
+│   │   └── ClickChart.tsx       # Accessible daily bar chart
 │   ├── lib/
 │   │   ├── config.ts            # VITE_* config + fallback URL
 │   │   ├── paths.ts             # Base-aware landing links
-│   │   ├── track.ts             # Timed, non-blocking click request
+│   │   ├── track.ts             # Timed click request with optional admin slug
 │   │   ├── adminApi.ts          # Typed calls to the admin function
 │   │   ├── realtime.ts          # Supabase Realtime subscription to stats
+│   │   ├── clipboard.ts         # Copy helper with legacy fallback
 │   │   ├── telegram.ts          # Client-side URL guard + placeholder
 │   │   └── format.ts            # Number/date/rate formatting
 │   ├── assets/fonts/            # Self-hosted General Sans woff2 files
@@ -105,12 +116,13 @@ setting secrets, connecting a Telegram bot, and deploying to GitHub Pages
 │   └── main.tsx
 ├── supabase/
 │   ├── migrations/
-│   │   └── 20270101000000_init.sql   # Tables, RLS, record_click, get_daily_clicks
+│   │   ├── 20270101000000_init.sql         # Core tables, RLS, record_click, get_daily_clicks
+│   │   └── 20270101010000_super_admin.sql  # Admins, workspaces, attribution, analytics RPCs
 │   ├── functions/
 │   │   ├── _shared/             # auth, http, db, telegram helpers
 │   │   ├── track-click/         # Public click counting + destination lookup
-│   │   ├── admin/               # login, overview, update-link, sync-telegram
-│   │   └── telegram-webhook/    # Bot API chat_member → refresh member count
+│   │   ├── admin/               # Login, overviews, link sync, super admin actions
+│   │   └── telegram-webhook/    # Bot API chat_member → refresh primary member count
 │   ├── config.toml              # verify_jwt = false for all three functions
 │   └── .env.example             # Server secret template
 ├── scripts/
@@ -131,73 +143,116 @@ setting secrets, connecting a Telegram bot, and deploying to GitHub Pages
 
 ### Click flow
 
-1. The visitor opens `/`. The button's `href` is already the fallback Telegram
-   URL, so middle-click, “Open in new tab”, and no-JS visitors work normally.
+1. The visitor opens `/` or an admin link such as `/?admin=priya`. The button's
+   `href` is already the fallback Telegram URL, so middle-click, "Open in new
+   tab", and no-JS visitors work normally.
 2. A plain left click is intercepted. The page calls `POST /functions/v1/track-click`
-   with `keepalive: true` so the request survives navigation.
-3. `track-click` reads the live link from `app_settings`, hashes the visitor's
-   IP with a daily rotating salt, and calls the `record_click` RPC. The RPC
-   atomically applies a per-IP rate limit (30 clicks per 60 seconds by default)
-   and, when allowed, increments `stats.total_clicks` and inserts an anonymous
-   `click_events` row in the same transaction.
-4. The function returns `{ url, tracked, clicks }` in every case — even when the
+   with `keepalive: true` so the request survives navigation. When the URL has
+   `?admin=<username>`, the request body includes `{ "admin": "<username>" }`.
+3. Without an admin slug, `track-click` reads the live primary link from
+   `app_settings`, hashes the visitor's IP with a daily rotating salt, and calls
+   the `record_click` RPC. With an admin slug it looks up an active admin and
+   their workspace link, then calls `record_admin_click`. Both RPCs atomically
+   apply a per-IP rate limit (30 clicks per 60 seconds by default) and increment
+   the matching counters and insert an anonymous `click_events` row (tagged with
+   `admin_id` for admin workspaces) in one transaction.
+4. An unknown or paused admin slug never counts or redirects into another
+   workspace: the response uses the generic primary link with `tracked: false`.
+5. The function returns `{ url, tracked, clicks }` in every case, even when the
    database is unreachable it still returns a usable destination.
-5. The page redirects after at most ~0.9 s. If the request fails or times out,
-   the fallback from `VITE_TELEGRAM_URL` is used. No click is ever lost to a
-   slow network.
+6. The page redirects after at most ~0.9 s. If the request fails or times out,
+   the fallback from `VITE_TELEGRAM_URL` is used.
+
+### Roles and workspaces
+
+| Role | Where it lives | What it can do |
+| --- | --- | --- |
+| Super admin | Server secrets (`ADMIN_USERNAME`, `ADMIN_PASSWORD`) | Everything below plus all workspaces: create, edit, reset password, pause or resume, delete admins; inspect every workspace's analytics and activity |
+| Admin | `admins` + `admin_workspaces` tables | Sign in with username and password; see and manage only their own workspace's overview, analytics, activity, Telegram link and join sync |
+
+- The super admin always owns the **primary page** (`/` without `?admin=`).
+  Its aggregate counts stay in `stats` and its link in `app_settings`; primary
+  click events have `click_events.admin_id is null`.
+- Each admin account is a row in `admins` with a PBKDF2-SHA256 password hash and
+  a matching `admin_workspaces` row with its own link and counters.
+- Public links carry the admin's username: `https://your-site/?admin=priya`.
+  The admin's Settings page shows this exact link with a copy button.
+- Disabling an admin is a soft **pause** (`is_active = false` plus a session
+  version bump): their session is revoked immediately, they cannot sign in, and
+  their public link stops counting and falls back to the generic link. Their
+  data stays until the super admin deletes the account, which cascades through
+  `admin_workspaces` and `click_events` without touching the primary workspace.
+- Resetting an admin's password or editing their state bumps `session_version`,
+  so older sessions for that admin are rejected on the next request.
 
 ### Admin API
 
 All admin actions are `POST` requests to `/functions/v1/admin`. Login takes
-`{ action: "login", password }`; every other action requires the
-`x-admin-token` header returned by login.
+`{ action: "login", username, password }`; every other action requires the
+`x-admin-token` header returned by login. Sessions last 8 hours and are stored
+in `sessionStorage`.
 
-| Action | Body | Returns |
-| --- | --- | --- |
-| `login` | `{ action, password }` | `{ token, expires_at, expires_in }` |
-| `overview` | `{ action }` | `{ overview: { stats, telegram, bot, daily, recent, server_time, poll_after_seconds } }` |
-| `update-link` | `{ action, telegram_url }` | `{ overview }` |
-| `sync-telegram` | `{ action }` | `{ ok, stats }` |
+| Action | Who | Body | Returns |
+| --- | --- | --- | --- |
+| `login` | Public | `{ action, username, password }` | `{ token, expires_at, expires_in, user }` |
+| `overview` | Any signed-in user | `{ action, days }` | `{ overview }` scoped to the caller's workspace |
+| `update-link` | Any signed-in user | `{ action, telegram_url, days }` | `{ overview }` with the updated link |
+| `sync-telegram` | Any signed-in user | `{ action }` | `{ ok, stats }` |
+| `super-overview` | Super admin | `{ action, days }` | `{ overview }` with combined totals, daily/hourly/breakdowns, every workspace summary and recent activity |
+| `super-workspace-detail` | Super admin | `{ action, workspace_id, days }` | `{ detail }` for `"primary"` or an admin UUID |
+| `create-admin` | Super admin | `{ action, username, display_name, password, telegram_url, telegram_chat_id? }` | `{ admin }` |
+| `update-admin` | Super admin | `{ action, admin_id, display_name?, telegram_chat_id?, telegram_url?, is_active? }` | `{ ok, admin }` |
+| `reset-admin-password` | Super admin | `{ action, admin_id, password }` | `{ ok }` |
+| `delete-admin` | Super admin | `{ action, admin_id, confirm_username }` | `{ ok }` |
 
-Tokens are `base64url(payload).base64url(hmac_sha256)` signed with
-`ADMIN_SESSION_SECRET`, carry a `jti`, and expire after 8 hours. The dashboard
-keeps the token in `sessionStorage` and signs out automatically on expiry or on
-any `401`.
+`days` accepts 7, 14, 30 or 90 (clamped server-side). Tokens are
+`base64url(payload).base64url(hmac_sha256)` signed with `ADMIN_SESSION_SECRET`;
+they carry the role, admin id (or null for the super admin), username and
+session version, and expire after 8 hours. The dashboard signs out on expiry or
+on any `401`.
 
 ### Join tracking
 
 `total_joins` is the chat's current member count from Telegram's
-`getChatMemberCount`. It is refreshed when you press **Sync now** or when
-Telegram delivers a `chat_member` / `my_chat_member` update to
-`telegram-webhook`. The webhook is authenticated by comparing the
+`getChatMemberCount`. For the primary page it is refreshed by **Sync now** in
+Settings or by Telegram's `chat_member` / `my_chat_member` webhook. For an
+admin workspace it is refreshed by that admin's **Sync now** using the account's
+`telegram_chat_id` or the `@username` derived from their public `t.me` link.
+Private invite links need an explicit numeric chat ID, which the super admin can
+set when creating or editing the admin.
+
+The webhook is authenticated by comparing the
 `X-Telegram-Bot-Api-Secret-Token` header with `TELEGRAM_WEBHOOK_SECRET` in
-constant time, and ignores updates for any chat other than the configured one.
+constant time, and ignores updates for any chat other than the configured
+primary chat.
 
-If `TELEGRAM_CHAT_ID` is not set, a public channel username is derived from the
-live Telegram link (`https://t.me/My_Channel` → `@My_Channel`). Private invite
-links need an explicit numeric chat id.
-
-### Data model & security
+### Data model and security
 
 | Table | RLS | Public (`anon`) access |
 | --- | --- | --- |
-| `stats` | Enabled | `SELECT` only — aggregate counts for the Realtime subscription |
+| `stats` | Enabled | `SELECT` only on the aggregate row (Realtime) |
 | `app_settings` | Enabled | None |
 | `click_events` | Enabled | None |
 | `click_rate_limits` | Enabled | None |
 | `admin_login_attempts` | Enabled | None |
+| `admins` | Enabled | None |
+| `admin_workspaces` | Enabled | None |
 
-`record_click` and `get_daily_clicks` are `SECURITY DEFINER` with a pinned
+The analytics and counting functions (`record_click`, `record_admin_click`,
+`get_daily_clicks`, `get_workspace_daily_clicks`, `get_workspace_hourly`,
+`get_workspace_breakdowns`, `get_workspace_summaries`, `get_super_daily_clicks`,
+`get_super_hourly`, `get_super_breakdowns`) are `SECURITY DEFINER` with a pinned
 `search_path` and are executable by `service_role` only. The Edge Functions use
 the service-role key server-side; the browser only ever holds the anon /
-publishable key.
+publishable key. Admin passwords are stored as PBKDF2-SHA256 hashes, never in
+plain text.
 
 More detail on secrets, CORS, rate limits, and operational notes is in
 [docs/SETUP.md](docs/SETUP.md#security-notes).
 
 ## Environment variables
 
-**Frontend** (`.env`, baked in at build time — safe to expose):
+**Frontend** (`.env`, baked in at build time, safe to expose):
 
 | Variable | Required | Description |
 | --- | --- | --- |
@@ -210,13 +265,15 @@ More detail on secrets, CORS, rate limits, and operational notes is in
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `ADMIN_PASSWORD` | Yes | Password for `/admin` |
+| `ADMIN_PASSWORD` | Yes | Password for the super admin account on `/admin` |
 | `ADMIN_SESSION_SECRET` | Yes | HMAC key for session tokens, at least 32 characters |
+| `ADMIN_USERNAME` | Optional | Super admin username, 3 to 24 lowercase letters, numbers, hyphens or underscores. Default `admin` |
+| `ADMIN_DISPLAY_NAME` | Optional | Super admin display name. Default `Super admin` |
 | `IP_HASH_SALT` | Recommended | Salt for hashing IPs in rate limits and login throttling |
 | `TELEGRAM_WEBHOOK_SECRET` | For webhook | Secret shared with Telegram for webhook authentication |
-| `TELEGRAM_INVITE_URL` | Recommended | Default destination, e.g. `https://t.me/your_channel` |
+| `TELEGRAM_INVITE_URL` | Recommended | Default destination for the primary page, e.g. `https://t.me/your_channel` |
 | `TELEGRAM_BOT_TOKEN` | Optional | Bot token for join counts |
-| `TELEGRAM_CHAT_ID` | Optional | `@username` or numeric chat id |
+| `TELEGRAM_CHAT_ID` | Optional | `@username` or numeric chat id for the primary page |
 | `ALLOWED_ORIGINS` | Optional | Comma-separated browser origins; default `*` |
 
 `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_ANON_KEY` are
@@ -237,10 +294,11 @@ provided automatically by the Supabase Edge Function runtime.
    `dist/404.html` for deep-link fallback, and publishes `dist/`.
 
 The site lands at `https://<user>.github.io/telegram-join/` and the dashboard
-at `https://<user>.github.io/telegram-join/admin`. The workflow derives the
-base path from the repository name; set a repository variable `VITE_BASE` to
-`/` if you attach a custom domain at the root. For local checks, `pnpm build &&
-pnpm preview` serves the production bundle at
+at `https://<user>.github.io/telegram-join/admin`. An admin's public link is
+`https://<user>.github.io/telegram-join/?admin=<username>`. The workflow derives
+the base path from the repository name; set a repository variable `VITE_BASE`
+to `/` if you attach a custom domain at the root. For local checks,
+`pnpm build && pnpm preview` serves the production bundle at
 <http://localhost:4173/telegram-join/>.
 
 ### Vercel and Netlify
@@ -255,6 +313,8 @@ for the exact settings.
 ## Placeholder link
 
 Out of the box every destination points at `https://t.me/your_channel` so the
-project runs before you have a channel. Replace it in
-`/admin → Telegram link` (or via `TELEGRAM_INVITE_URL` / `VITE_TELEGRAM_URL`).
-The dashboard shows a warning while the placeholder is live.
+project runs before you have a channel. Replace the primary destination in
+`/admin → Settings → Telegram link` (or via `TELEGRAM_INVITE_URL` /
+`VITE_TELEGRAM_URL`). Admin workspaces get their own link when the super admin
+creates the account, and each admin can change their own in Settings. The
+dashboard shows a warning while a placeholder link is live.

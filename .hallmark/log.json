@@ -20,5 +20,26 @@
   "waived": [],
   "prompt": "Remove all AI slop and fix everything properly",
   "date": "2027-01-01"
+ },
+ {
+  "mode": "extend",
+  "depth": "full",
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "coral",
+  "axes": "paper/grotesk-sans/blue",
+  "entry": "admin workspace and super admin console",
+  "fingerprint": "top-bar ledger workspace with one figure strip, tables first and single-hue bars",
+  "sections": [
+   "overview",
+   "analytics",
+   "activity",
+   "admins",
+   "settings"
+  ],
+  "signature": "top-bar ledger",
+  "waived": [],
+  "prompt": "Add a super admin who can manage admins and inspect detailed graphs for every workspace",
+  "date": "2027-01-01"
  }
 ]

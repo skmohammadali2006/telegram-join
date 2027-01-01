@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { handleAdmin } from "../supabase/functions/admin/index.ts";
 import { handleTelegramWebhook } from "../supabase/functions/telegram-webhook/index.ts";
 import { handleTrackClick } from "../supabase/functions/track-click/index.ts";
+import { hashPassword } from "../supabase/functions/_shared/auth.ts";
 
 const SECRET = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const ORIGIN = "https://app.example";
@@ -25,6 +26,18 @@ const BASE_ENV = {
   ALLOWED_ORIGINS: ORIGIN,
 };
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function utcDayStart(date = new Date()) {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+}
+
+function rangeStart(days) {
+  const start = utcDayStart();
+  start.setUTCDate(start.getUTCDate() - (days - 1));
+  return start;
+}
+
 /** A small in-memory stand-in for PostgREST + the Telegram Bot API. */
 function createBackend(overrides = {}) {
   const state = {
@@ -43,14 +56,18 @@ function createBackend(overrides = {}) {
         country: "IN",
         device: "Android · Chrome",
         referrer: "news.ycombinator.com",
+        admin_id: null,
       },
       {
         created_at: new Date(Date.now() - 60_000).toISOString(),
         country: null,
         device: "iPhone · Safari",
         referrer: null,
+        admin_id: null,
       },
     ],
+    admins: [],
+    adminWorkspaces: [],
     attempts: [],
     telegramCalls: [],
     telegramMembers: 4321,
@@ -59,12 +76,91 @@ function createBackend(overrides = {}) {
     ...overrides,
   };
 
+  const matchingEvents = (adminFilter) =>
+    state.events.filter((event) =>
+      adminFilter === "all" ? true : (event.admin_id ?? null) === adminFilter,
+    );
+
+  const inRange = (event, days) => new Date(event.created_at) >= rangeStart(days);
+
+  const dailyRows = (adminFilter, days) => {
+    const start = rangeStart(days);
+    const filtered = matchingEvents(adminFilter).filter((event) => new Date(event.created_at) >= start);
+    return Array.from({ length: days }, (_, index) => {
+      const day = new Date(start);
+      day.setUTCDate(start.getUTCDate() + index);
+      const key = day.toISOString().slice(0, 10);
+      return {
+        day: key,
+        clicks: filtered.filter((event) => String(event.created_at).slice(0, 10) === key).length,
+      };
+    });
+  };
+
+  const hourlyRows = (adminFilter, days) => {
+    const counts = new Array(24).fill(0);
+    for (const event of matchingEvents(adminFilter)) {
+      if (!inRange(event, days)) continue;
+      counts[new Date(event.created_at).getUTCHours()] += 1;
+    }
+    return counts.map((clicks, hour) => ({ hour, clicks }));
+  };
+
+  const breakdownRows = (adminFilter, days) => {
+    const filtered = matchingEvents(adminFilter).filter((event) => inRange(event, days));
+    const kinds = [
+      ["device", (event) => event.device || "Unknown"],
+      ["country", (event) => event.country || "Unknown"],
+      ["referrer", (event) => event.referrer || "Direct"],
+    ];
+    const rows = [];
+    for (const [kind, labeler] of kinds) {
+      const groups = new Map();
+      for (const event of filtered) {
+        const label = labeler(event);
+        groups.set(label, (groups.get(label) ?? 0) + 1);
+      }
+      const sorted = [...groups.entries()]
+        .map(([label, clicks]) => ({ kind, label, clicks }))
+        .sort((a, b) => b.clicks - a.clicks || a.label.localeCompare(b.label))
+        .slice(0, 8);
+      rows.push(...sorted);
+    }
+    return rows;
+  };
+
+  const summaryRow = (adminId, source) => {
+    const filtered = matchingEvents(adminId);
+    const today = utcDayStart();
+    const todayEnd = new Date(today.getTime() + DAY_MS);
+    const weekStart = new Date(today.getTime() - 6 * DAY_MS);
+    const days = Number(source.days ?? 30);
+    const start = rangeStart(days);
+    return {
+      admin_id: adminId,
+      total_clicks: source.total_clicks,
+      total_joins: source.total_joins,
+      joins_updated_at: source.joins_updated_at ?? null,
+      updated_at: source.updated_at ?? null,
+      today_clicks: filtered.filter((e) => {
+        const t = new Date(e.created_at);
+        return t >= today && t < todayEnd;
+      }).length,
+      week_clicks: filtered.filter((e) => {
+        const t = new Date(e.created_at);
+        return t >= weekStart && t < todayEnd;
+      }).length,
+      range_clicks: filtered.filter((e) => new Date(e.created_at) >= start).length,
+    };
+  };
+
   const fetchImpl = async (input, init = {}) => {
     const urlString = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const url = new URL(urlString);
     const method = (init.method ?? "GET").toUpperCase();
     const headers = new Headers(init.headers);
     const body = typeof init.body === "string" && init.body ? JSON.parse(init.body) : undefined;
+    const prefer = headers.get("prefer") ?? "";
     state.calls.push({ url: urlString, method, headers, body });
 
     if (url.hostname === "api.telegram.org") {
@@ -85,12 +181,73 @@ function createBackend(overrides = {}) {
       return json({ message: "missing service-role auth" }, 401);
     }
 
-    switch (url.pathname) {
-      case "/rest/v1/app_settings": {
+    if (url.pathname.startsWith("/rest/v1/rpc/")) {
+      const fn = url.pathname.slice("/rest/v1/rpc/".length);
+      const args = body ?? {};
+      const days = Number(args.p_days ?? 14);
+      switch (fn) {
+        case "record_click": {
+          state.stats.total_clicks += 1;
+          state.stats.updated_at = new Date().toISOString();
+          state.events.unshift({
+            created_at: state.stats.updated_at,
+            country: args.p_country ?? null,
+            device: args.p_device ?? "Unknown",
+            referrer: args.p_referrer ?? null,
+            admin_id: null,
+          });
+          return json([{ counted: true, click_total: state.stats.total_clicks }]);
+        }
+        case "record_admin_click": {
+          const admin = state.admins.find((row) => row.id === args.p_admin_id);
+          const workspace = state.adminWorkspaces.find((row) => row.admin_id === args.p_admin_id);
+          if (!admin?.is_active || !workspace) {
+            return json([{ counted: false, click_total: null }]);
+          }
+          workspace.total_clicks = Number(workspace.total_clicks) + 1;
+          workspace.updated_at = new Date().toISOString();
+          state.events.unshift({
+            created_at: workspace.updated_at,
+            country: args.p_country ?? null,
+            device: args.p_device ?? "Unknown",
+            referrer: args.p_referrer ?? null,
+            admin_id: admin.id,
+          });
+          return json([{ counted: true, click_total: workspace.total_clicks }]);
+        }
+        case "get_daily_clicks":
+          return json(dailyRows(null, days));
+        case "get_workspace_daily_clicks":
+          return json(dailyRows(args.p_admin_id ?? null, days));
+        case "get_super_daily_clicks":
+          return json(dailyRows("all", days));
+        case "get_workspace_hourly":
+          return json(hourlyRows(args.p_admin_id ?? null, days));
+        case "get_super_hourly":
+          return json(hourlyRows("all", days));
+        case "get_workspace_breakdowns":
+          return json(breakdownRows(args.p_admin_id ?? null, days));
+        case "get_super_breakdowns":
+          return json(breakdownRows("all", days));
+        case "get_workspace_summaries": {
+          const rows = [summaryRow(null, { ...state.stats, days })];
+          for (const workspace of state.adminWorkspaces) {
+            rows.push(summaryRow(workspace.admin_id, { ...workspace, days }));
+          }
+          return json(rows);
+        }
+        default:
+          return json({ message: `unmocked rpc ${fn}` }, 500);
+      }
+    }
+
+    const table = url.pathname.replace("/rest/v1/", "");
+    const params = url.searchParams;
+
+    switch (table) {
+      case "app_settings": {
         if (method === "GET") {
-          return json([
-            { id: 1, telegram_url: state.settingsUrl, updated_at: state.settingsUpdatedAt },
-          ]);
+          return json([{ id: 1, telegram_url: state.settingsUrl, updated_at: state.settingsUpdatedAt }]);
         }
         if (method === "PATCH") {
           state.settingsUrl = body.telegram_url;
@@ -104,7 +261,7 @@ function createBackend(overrides = {}) {
         }
         break;
       }
-      case "/rest/v1/stats": {
+      case "stats": {
         if (method === "GET") return json([{ ...state.stats }]);
         if (method === "PATCH") {
           Object.assign(state.stats, body);
@@ -112,42 +269,28 @@ function createBackend(overrides = {}) {
         }
         break;
       }
-      case "/rest/v1/click_events": {
+      case "click_events": {
         if (method === "GET") {
-          const limit = Number(url.searchParams.get("limit") ?? 8);
-          return json(state.events.slice(0, limit));
+          const limit = Number(params.get("limit") ?? 8);
+          const adminParam = params.get("admin_id");
+          let rows = state.events;
+          if (adminParam === "is.null") rows = rows.filter((event) => (event.admin_id ?? null) === null);
+          else if (adminParam?.startsWith("eq.")) {
+            const wanted = adminParam.slice(3);
+            rows = rows.filter((event) => event.admin_id === wanted);
+          }
+          return json(
+            [...rows]
+              .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+              .slice(0, limit),
+          );
         }
         break;
       }
-      case "/rest/v1/rpc/get_daily_clicks": {
-        const days = Number(body?.p_days ?? 14);
-        const today = new Date();
-        today.setUTCHours(0, 0, 0, 0);
-        const rows = Array.from({ length: days }, (_, index) => {
-          const date = new Date(today);
-          date.setUTCDate(today.getUTCDate() - (days - 1 - index));
-          return {
-            day: date.toISOString().slice(0, 10),
-            clicks: index === days - 1 ? state.events.length : 0,
-          };
-        });
-        return json(rows);
-      }
-      case "/rest/v1/rpc/record_click": {
-        state.stats.total_clicks += 1;
-        state.stats.updated_at = new Date().toISOString();
-        state.events.unshift({
-          created_at: state.stats.updated_at,
-          country: body?.p_country ?? null,
-          device: body?.p_device ?? "Unknown",
-          referrer: body?.p_referrer ?? null,
-        });
-        return json([{ counted: true, click_total: state.stats.total_clicks }]);
-      }
-      case "/rest/v1/admin_login_attempts": {
+      case "admin_login_attempts": {
         if (method === "GET") {
-          const gte = (url.searchParams.get("attempted_at") ?? "").replace(/^gte\./, "");
-          const limit = Number(url.searchParams.get("limit") ?? 8);
+          const gte = (params.get("attempted_at") ?? "").replace(/^gte\./, "");
+          const limit = Number(params.get("limit") ?? 8);
           const rows = state.attempts
             .filter((attempt) => !attempt.success && (!gte || attempt.attempted_at >= gte))
             .slice(0, limit)
@@ -155,13 +298,98 @@ function createBackend(overrides = {}) {
           return json(rows);
         }
         if (method === "POST") {
-          state.attempts.push({ success: Boolean(body.success), attempted_at: new Date().toISOString() });
+          state.attempts.push({
+            username: body.username ?? null,
+            success: Boolean(body.success),
+            attempted_at: new Date().toISOString(),
+          });
           return empty(201);
         }
         if (method === "DELETE") {
-          const lt = (url.searchParams.get("attempted_at") ?? "").replace(/^lt\./, "");
+          const lt = (params.get("attempted_at") ?? "").replace(/^lt\./, "");
           state.attempts = state.attempts.filter((attempt) => !(lt && attempt.attempted_at < lt));
           return empty(204);
+        }
+        break;
+      }
+      case "admins": {
+        if (method === "GET") {
+          let rows = [...state.admins];
+          const idFilter = params.get("id");
+          const usernameFilter = params.get("username");
+          const activeFilter = params.get("is_active");
+          if (idFilter?.startsWith("eq.")) rows = rows.filter((row) => row.id === idFilter.slice(3));
+          if (usernameFilter?.startsWith("eq.")) {
+            const wanted = usernameFilter.slice(3);
+            rows = rows.filter((row) => row.username === wanted);
+          }
+          if (activeFilter === "eq.true") rows = rows.filter((row) => row.is_active);
+          if (activeFilter === "eq.false") rows = rows.filter((row) => !row.is_active);
+          return json(rows);
+        }
+        if (method === "POST") {
+          if (state.admins.some((row) => row.username === body.username)) {
+            return json({ message: "duplicate key value violates unique constraint" }, 409);
+          }
+          const now = new Date().toISOString();
+          const row = {
+            id: crypto.randomUUID(),
+            username: body.username,
+            display_name: body.display_name,
+            password_hash: body.password_hash,
+            telegram_chat_id: body.telegram_chat_id ?? null,
+            is_active: body.is_active ?? true,
+            session_version: body.session_version ?? 1,
+            created_at: body.created_at ?? now,
+            updated_at: body.updated_at ?? now,
+            last_login_at: null,
+          };
+          state.admins.push(row);
+          if (prefer.includes("representation")) return json([{ ...row }], 201);
+          return empty(201);
+        }
+        if (method === "PATCH") {
+          const idFilter = params.get("id") ?? "";
+          const id = idFilter.replace(/^eq\./, "");
+          const row = state.admins.find((item) => item.id === id);
+          if (!row) return json([]);
+          Object.assign(row, body);
+          return json([{ ...row }]);
+        }
+        if (method === "DELETE") {
+          const id = (params.get("id") ?? "").replace(/^eq\./, "");
+          state.admins = state.admins.filter((row) => row.id !== id);
+          state.adminWorkspaces = state.adminWorkspaces.filter((row) => row.admin_id !== id);
+          state.events = state.events.filter((event) => event.admin_id !== id);
+          return empty(204);
+        }
+        break;
+      }
+      case "admin_workspaces": {
+        if (method === "GET") {
+          let rows = [...state.adminWorkspaces];
+          const idFilter = params.get("admin_id");
+          if (idFilter?.startsWith("eq.")) rows = rows.filter((row) => row.admin_id === idFilter.slice(3));
+          return json(rows);
+        }
+        if (method === "POST") {
+          const row = {
+            admin_id: body.admin_id,
+            telegram_url: body.telegram_url ?? "https://t.me/your_channel",
+            total_clicks: body.total_clicks ?? 0,
+            total_joins: body.total_joins ?? null,
+            joins_updated_at: body.joins_updated_at ?? null,
+            updated_at: body.updated_at ?? new Date().toISOString(),
+          };
+          state.adminWorkspaces.push(row);
+          return prefer.includes("representation") ? json([{ ...row }], 201) : empty(201);
+        }
+        if (method === "PATCH") {
+          const id = (params.get("admin_id") ?? "").replace(/^eq\./, "");
+          const row = state.adminWorkspaces.find((item) => item.admin_id === id);
+          if (!row) return json([]);
+          Object.assign(row, body);
+          return json([{ ...row }]);
         }
         break;
       }
@@ -194,7 +422,47 @@ async function login(fetchImpl, env = BASE_ENV) {
   assert.equal(response.status, 200);
   assert.equal(typeof body.token, "string");
   assert.equal(body.expires_in, 8 * 60 * 60);
+  assert.equal(body.user.role, "super_admin");
   return body.token;
+}
+
+async function loginAs(fetchImpl, username, password, env = BASE_ENV) {
+  const response = await handleAdmin(
+    adminRequest({ action: "login", username, password }, { ip: `198.51.100.${Math.floor(Math.random() * 200) + 1}` }),
+    env,
+    fetchImpl,
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.user.role, "admin");
+  return body.token;
+}
+
+async function seedAdmin(state, overrides = {}) {
+  const id = overrides.id ?? crypto.randomUUID();
+  const now = overrides.created_at ?? new Date().toISOString();
+  const admin = {
+    id,
+    username: overrides.username ?? "alice",
+    display_name: overrides.display_name ?? "Alice",
+    password_hash: overrides.password_hash ?? (await hashPassword(overrides.password ?? "alice-password-123")),
+    telegram_chat_id: overrides.telegram_chat_id ?? null,
+    is_active: overrides.is_active ?? true,
+    session_version: overrides.session_version ?? 1,
+    created_at: now,
+    updated_at: now,
+    last_login_at: null,
+  };
+  state.admins.push(admin);
+  state.adminWorkspaces.push({
+    admin_id: id,
+    telegram_url: overrides.telegram_url ?? "https://t.me/alice_channel",
+    total_clicks: overrides.total_clicks ?? 0,
+    total_joins: overrides.total_joins ?? null,
+    joins_updated_at: null,
+    updated_at: now,
+  });
+  return admin;
 }
 
 // ---------------------------------------------------------------------------
@@ -228,6 +496,7 @@ test("admin login validates the password, audits attempts and issues a session",
   const body = await ok.json();
   assert.equal(body.expires_in, 28_800);
   assert.ok(body.expires_at > Math.floor(Date.now() / 1000));
+  assert.equal(body.user.role, "super_admin");
   assert.equal(state.attempts.at(-1).success, true);
 
   // Login must not need (or accept) a session token, and must never leak secrets.
@@ -260,6 +529,71 @@ test("admin login throttles after eight failures and reports missing configurati
   );
   assert.equal(unconfigured.status, 503);
   assert.equal((await unconfigured.json()).error, "not_configured");
+});
+
+test("admin accounts sign in with username and password and stay scoped to their workspace", async () => {
+  const { state, fetchImpl } = createBackend();
+  const admin = await seedAdmin(state, { username: "alice", password: "alice-password-123" });
+
+  // Wrong password and unknown usernames both fail with the same public error.
+  const wrong = await handleAdmin(
+    adminRequest({ action: "login", username: "alice", password: "wrong-password-123" }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(wrong.status, 401);
+  assert.equal((await wrong.json()).error, "invalid_password");
+
+  const token = await loginAs(fetchImpl, "alice", "alice-password-123");
+  assert.ok(state.admins[0].last_login_at);
+
+  const overviewResponse = await handleAdmin(
+    adminRequest({ action: "overview" }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(overviewResponse.status, 200);
+  const { overview } = await overviewResponse.json();
+  assert.equal(overview.role, "admin");
+  assert.equal(overview.user.admin_id, admin.id);
+  assert.equal(overview.workspace.kind, "admin");
+  assert.equal(overview.workspace.username, "alice");
+  assert.equal(overview.telegram.url, "https://t.me/alice_channel");
+  assert.equal(overview.bot.webhook_configured, false);
+
+  // Updating the link writes the admin workspace, never the primary settings.
+  const saved = await handleAdmin(
+    adminRequest({ action: "update-link", telegram_url: "t.me/alice_new" }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(saved.status, 200);
+  const savedBody = await saved.json();
+  assert.equal(savedBody.overview.telegram.url, "https://t.me/alice_new");
+  assert.equal(state.adminWorkspaces[0].telegram_url, "https://t.me/alice_new");
+  assert.equal(state.settingsUrl, "https://t.me/your_channel");
+
+  // Join sync stores the count on the admin workspace.
+  state.telegramMembers = 777;
+  const synced = await handleAdmin(adminRequest({ action: "sync-telegram" }, { token }), BASE_ENV, fetchImpl);
+  assert.equal(synced.status, 200);
+  assert.equal((await synced.json()).stats.total_joins, 777);
+  assert.equal(state.adminWorkspaces[0].total_joins, 777);
+  assert.equal(state.stats.total_joins, null);
+  assert.deepEqual(state.telegramCalls.at(-1).body, { chat_id: "@alice_new" });
+
+  // Regular admins cannot reach super-admin actions.
+  for (const action of ["super-overview", "super-workspace-detail", "create-admin", "update-admin", "reset-admin-password", "delete-admin"]) {
+    const denied = await handleAdmin(adminRequest({ action }, { token }), BASE_ENV, fetchImpl);
+    assert.equal(denied.status, 403, action);
+    assert.equal((await denied.json()).error, "forbidden");
+  }
+
+  // Disabling the account revokes its existing session immediately.
+  state.admins[0].is_active = false;
+  state.admins[0].session_version += 1;
+  const revoked = await handleAdmin(adminRequest({ action: "overview" }, { token }), BASE_ENV, fetchImpl);
+  assert.equal(revoked.status, 401);
 });
 
 test("admin rejects missing, malformed and tampered session tokens", async () => {
@@ -302,7 +636,9 @@ test("admin overview returns stats, chart data, recent activity and Telegram sta
     webhook_configured: true,
   });
   assert.equal(overview.daily.length, 14);
-  assert.equal(overview.daily.at(-1).clicks, state.events.length);
+  assert.equal(overview.daily.at(-1).clicks, 2);
+  assert.equal(overview.hourly.length, 24);
+  assert.equal(overview.breakdowns.device.length, 2);
   assert.equal(overview.recent.length, 2);
   assert.equal(overview.recent[0].device, "Android · Chrome");
   assert.equal(overview.recent[0].referrer, "news.ycombinator.com");
@@ -416,10 +752,217 @@ test("admin rejects unknown actions and non-POST methods after authentication", 
 });
 
 // ---------------------------------------------------------------------------
+// Super admin: admin management and cross-workspace analytics
+// ---------------------------------------------------------------------------
+
+test("super admin creates, updates, resets and deletes admin accounts with hashed passwords", async () => {
+  const { state, fetchImpl } = createBackend();
+  const token = await login(fetchImpl);
+
+  const invalid = await handleAdmin(
+    adminRequest({ action: "create-admin", username: "A", display_name: "", password: "short", telegram_url: "https://example.com" }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(invalid.status, 422);
+  assert.equal((await invalid.json()).error, "invalid_username");
+
+  const reserved = await handleAdmin(
+    adminRequest({ action: "create-admin", username: "admin", display_name: "Admin", password: "long-enough-password", telegram_url: "https://t.me/channel" }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(reserved.status, 409);
+  assert.equal((await reserved.json()).error, "username_taken");
+
+  const createdResponse = await handleAdmin(
+    adminRequest({
+      action: "create-admin",
+      username: "bob_ops",
+      display_name: "Bob Ops",
+      password: "bob-password-123",
+      telegram_url: "t.me/bob_channel",
+      telegram_chat_id: "@bob_channel",
+    }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(createdResponse.status, 201);
+  const createdBody = await createdResponse.json();
+  assert.equal(createdBody.admin.username, "bob_ops");
+  assert.equal(createdBody.admin.telegram_chat_id, "@bob_channel");
+  assert.ok(!JSON.stringify(createdBody).includes("bob-password-123"));
+  assert.ok(!JSON.stringify(createdBody).includes("password_hash"));
+  assert.equal(state.admins.length, 1);
+  assert.notEqual(state.admins[0].password_hash, "bob-password-123");
+  assert.match(state.admins[0].password_hash, /^pbkdf2\$sha256\$/);
+  assert.equal(state.adminWorkspaces.length, 1);
+  assert.equal(state.adminWorkspaces[0].telegram_url, "https://t.me/bob_channel");
+  const adminId = createdBody.admin.id;
+
+  const duplicate = await handleAdmin(
+    adminRequest({ action: "create-admin", username: "bob_ops", display_name: "Bob", password: "bob-password-123", telegram_url: "https://t.me/bob_channel" }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(duplicate.status, 409);
+  assert.equal((await duplicate.json()).error, "username_taken");
+
+  // The new admin can sign in right away.
+  const adminToken = await loginAs(fetchImpl, "bob_ops", "bob-password-123");
+
+  // Update profile, chat id, link and pause the account.
+  const updated = await handleAdmin(
+    adminRequest({
+      action: "update-admin",
+      admin_id: adminId,
+      display_name: "Bob Updated",
+      telegram_chat_id: "-1001234567890",
+      telegram_url: "https://t.me/bob_updated",
+      is_active: false,
+    }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(updated.status, 200);
+  assert.equal(state.admins[0].display_name, "Bob Updated");
+  assert.equal(state.admins[0].telegram_chat_id, "-1001234567890");
+  assert.equal(state.admins[0].is_active, false);
+  assert.equal(state.admins[0].session_version, 2);
+  assert.equal(state.adminWorkspaces[0].telegram_url, "https://t.me/bob_updated");
+
+  // Pausing bumped the session version, so the old admin session is rejected.
+  const paused = await handleAdmin(adminRequest({ action: "overview" }, { token: adminToken }), BASE_ENV, fetchImpl);
+  assert.equal(paused.status, 401);
+
+  // Re-enable, then reset the password: old password stops working, new one works.
+  await handleAdmin(adminRequest({ action: "update-admin", admin_id: adminId, is_active: true }, { token }), BASE_ENV, fetchImpl);
+  const badReset = await handleAdmin(
+    adminRequest({ action: "reset-admin-password", admin_id: adminId, password: "short" }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(badReset.status, 422);
+  const reset = await handleAdmin(
+    adminRequest({ action: "reset-admin-password", admin_id: adminId, password: "bob-new-password-456" }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(reset.status, 200);
+  assert.equal(state.admins[0].session_version, 3);
+  const oldPassword = await handleAdmin(
+    adminRequest({ action: "login", username: "bob_ops", password: "bob-password-123" }, { ip: "198.51.100.77" }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(oldPassword.status, 401);
+  await loginAs(fetchImpl, "bob_ops", "bob-new-password-456");
+
+  // Deleting requires the username typed exactly, then cascades the workspace.
+  const mismatch = await handleAdmin(
+    adminRequest({ action: "delete-admin", admin_id: adminId, confirm_username: "wrong" }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(mismatch.status, 400);
+  assert.equal((await mismatch.json()).error, "confirm_mismatch");
+  assert.equal(state.admins.length, 1);
+
+  const deleted = await handleAdmin(
+    adminRequest({ action: "delete-admin", admin_id: adminId, confirm_username: "bob_ops" }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(deleted.status, 200);
+  assert.equal(state.admins.length, 0);
+  assert.equal(state.adminWorkspaces.length, 0);
+});
+
+test("super overview aggregates every workspace and workspace detail drills into one admin", async () => {
+  const { state, fetchImpl } = createBackend();
+  const alice = await seedAdmin(state, { username: "alice", display_name: "Alice", total_clicks: 5, total_joins: 100 });
+  state.events.push({
+    created_at: new Date().toISOString(),
+    country: "US",
+    device: "Desktop · Firefox",
+    referrer: "example.org",
+    admin_id: alice.id,
+  });
+  const token = await login(fetchImpl);
+
+  const overviewResponse = await handleAdmin(
+    adminRequest({ action: "super-overview", days: 30 }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(overviewResponse.status, 200);
+  const { overview } = await overviewResponse.json();
+  assert.equal(overview.range_days, 30);
+  assert.equal(overview.totals.workspaces, 2);
+  assert.equal(overview.totals.active_workspaces, 2);
+  assert.equal(overview.totals.clicks, 12);
+  assert.equal(overview.totals.joins, 100);
+  assert.equal(overview.totals.joins_synced_count, 1);
+  assert.equal(overview.totals.today_clicks, 3);
+  assert.equal(overview.daily.length, 30);
+  assert.equal(overview.daily.at(-1).clicks, 3);
+  assert.equal(overview.hourly.length, 24);
+  assert.equal(overview.workspaces.length, 2);
+  const primary = overview.workspaces.find((workspace) => workspace.kind === "primary");
+  const adminWorkspace = overview.workspaces.find((workspace) => workspace.username === "alice");
+  assert.equal(primary.stats.total_clicks, 7);
+  assert.equal(adminWorkspace.stats.total_clicks, 5);
+  assert.equal(adminWorkspace.stats.total_joins, 100);
+  assert.equal(adminWorkspace.share_pct, 33.3);
+  assert.equal(primary.share_pct, 66.7);
+  assert.equal(overview.recent[0].workspace_name, "Alice");
+  assert.equal(overview.recent[0].workspace_username, "alice");
+
+  const detailResponse = await handleAdmin(
+    adminRequest({ action: "super-workspace-detail", workspace_id: alice.id, days: 30 }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(detailResponse.status, 200);
+  const { detail } = await detailResponse.json();
+  assert.equal(detail.workspace.id, alice.id);
+  assert.equal(detail.workspace.kind, "admin");
+  assert.equal(detail.workspace.username, "alice");
+  assert.equal(detail.stats.total_clicks, 5);
+  assert.equal(detail.totals.range_clicks, 1);
+  assert.equal(detail.totals.today_clicks, 1);
+  assert.equal(detail.totals.peak_clicks, 1);
+  assert.equal(detail.recent.length, 1);
+  assert.equal(detail.breakdowns.device[0].label, "Desktop · Firefox");
+  assert.equal(detail.hourly.length, 24);
+
+  const primaryDetail = await handleAdmin(
+    adminRequest({ action: "super-workspace-detail", workspace_id: "primary", days: 14 }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(primaryDetail.status, 200);
+  assert.equal((await primaryDetail.json()).detail.workspace.kind, "primary");
+
+  const missing = await handleAdmin(
+    adminRequest({ action: "super-workspace-detail", workspace_id: crypto.randomUUID() }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(missing.status, 404);
+  const badId = await handleAdmin(
+    adminRequest({ action: "super-workspace-detail", workspace_id: "not-a-uuid" }, { token }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(badId.status, 400);
+});
+
+// ---------------------------------------------------------------------------
 // Landing: track-click
 // ---------------------------------------------------------------------------
 
-function clickRequest(headers = {}) {
+function clickRequest(headers = {}, body = "{}") {
   return new Request(`${PROJECT}/functions/v1/track-click`, {
     method: "POST",
     headers: {
@@ -432,7 +975,7 @@ function clickRequest(headers = {}) {
       "cf-ipcountry": "in",
       ...headers,
     },
-    body: "{}",
+    body,
   });
 }
 
@@ -467,6 +1010,35 @@ test("track-click counts a click, hashes the IP and returns the saved destinatio
   assert.notEqual(hashes[0], hashes[2]);
 });
 
+test("track-click attributes admin landing links to their workspace and ignores unknown admins", async () => {
+  const { state, fetchImpl } = createBackend({ settingsUrl: "https://t.me/primary_channel" });
+  const alice = await seedAdmin(state, { username: "alice", telegram_url: "https://t.me/alice_channel" });
+
+  const response = await handleTrackClick(clickRequest({}, JSON.stringify({ admin: "Alice" })), BASE_ENV, fetchImpl);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { url: "https://t.me/alice_channel", tracked: true, clicks: 1 });
+  assert.equal(state.adminWorkspaces[0].total_clicks, 1);
+  assert.equal(state.stats.total_clicks, 7, "primary stats stay untouched");
+  const call = state.calls.find((entry) => entry.url.includes("/rpc/record_admin_click"));
+  assert.ok(call);
+  assert.equal(call.body.p_admin_id, alice.id);
+  assert.equal(call.body.p_country, "IN");
+
+  // Unknown admin: no count, no primary fallback count, generic destination.
+  const unknown = await handleTrackClick(clickRequest({}, JSON.stringify({ admin: "ghost" })), BASE_ENV, fetchImpl);
+  assert.equal(unknown.status, 200);
+  assert.deepEqual(await unknown.json(), { url: "https://t.me/from_env", tracked: false, clicks: null });
+  assert.equal(state.stats.total_clicks, 7);
+  assert.equal(state.adminWorkspaces[0].total_clicks, 1);
+
+  // Paused admin: same safe refusal.
+  state.admins[0].is_active = false;
+  const paused = await handleTrackClick(clickRequest({}, JSON.stringify({ admin: "alice" })), BASE_ENV, fetchImpl);
+  assert.equal(paused.status, 200);
+  assert.deepEqual(await paused.json(), { url: "https://t.me/from_env", tracked: false, clicks: null });
+  assert.equal(state.adminWorkspaces[0].total_clicks, 1);
+});
+
 test("track-click falls back cleanly when the database is unavailable", async () => {
   const brokenFetch = async () => {
     throw new Error("database down");
@@ -488,6 +1060,18 @@ test("track-click falls back cleanly when the database is unavailable", async ()
   assert.equal(unconfigured.status, 200);
   assert.deepEqual(await unconfigured.json(), {
     url: "https://t.me/your_channel",
+    tracked: false,
+    clicks: null,
+  });
+
+  const adminDown = await handleTrackClick(
+    clickRequest({}, JSON.stringify({ admin: "alice" })),
+    { ...BASE_ENV, TELEGRAM_INVITE_URL: "https://t.me/fallback_channel" },
+    brokenFetch,
+  );
+  assert.equal(adminDown.status, 200);
+  assert.deepEqual(await adminDown.json(), {
+    url: "https://t.me/fallback_channel",
     tracked: false,
     clicks: null,
   });

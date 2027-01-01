@@ -1,11 +1,20 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { BrandMark, PlaneIcon } from "../components/Brand";
 import { fallbackTelegramUrl } from "../lib/config";
-import { requestTelegramDestination } from "../lib/track";
+import { normalizeAdminSlug, requestTelegramDestination } from "../lib/track";
+
+function readAdminSlug(): string | null {
+  try {
+    return normalizeAdminSlug(new URLSearchParams(window.location.search).get("admin"));
+  } catch {
+    return null;
+  }
+}
 
 export function LandingPage() {
   const [opening, setOpening] = useState(false);
   const openingRef = useRef(false);
+  const adminSlugRef = useRef<string | null>(readAdminSlug());
 
   // Restore the button when the visitor comes back via the browser's back button.
   useEffect(() => {
@@ -37,7 +46,7 @@ export function LandingPage() {
     setOpening(true);
 
     void (async () => {
-      const destination = await requestTelegramDestination();
+      const destination = await requestTelegramDestination(adminSlugRef.current);
       window.location.assign(destination);
     })();
   };

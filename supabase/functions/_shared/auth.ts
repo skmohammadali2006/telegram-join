@@ -1,12 +1,30 @@
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+export type AdminRole = "super_admin" | "admin";
+
 export type AdminSession = {
   sub: "admin";
+  role: AdminRole;
+  adminId: string | null;
+  username: string;
+  sv: number;
   iat: number;
   exp: number;
   jti: string;
 };
+
+export type SessionClaims = {
+  role?: AdminRole;
+  adminId?: string | null;
+  username?: string;
+  sessionVersion?: number;
+};
+
+const PASSWORD_SCHEME = "pbkdf2";
+const PASSWORD_DIGEST = "sha256";
+const PASSWORD_ITERATIONS = 210_000;
+const PASSWORD_SALT_BYTES = 16;
 
 function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = "";
@@ -60,6 +78,54 @@ export async function verifyPassword(password: string, expectedPassword: string)
   return constantTimeEqualStrings(password, expectedPassword);
 }
 
+async function derivePasswordBits(
+  password: string,
+  salt: Uint8Array,
+  iterations: number,
+): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt, iterations },
+    key,
+    256,
+  );
+  return new Uint8Array(bits);
+}
+
+/** Hash an admin password for storage. Format: pbkdf2$sha256$<iterations>$<salt>$<hash>. */
+export async function hashPassword(password: string): Promise<string> {
+  if (!password || password.length > 256) throw new Error("invalid_password");
+  const salt = crypto.getRandomValues(new Uint8Array(PASSWORD_SALT_BYTES));
+  const derived = await derivePasswordBits(password, salt, PASSWORD_ITERATIONS);
+  return `${PASSWORD_SCHEME}$${PASSWORD_DIGEST}$${PASSWORD_ITERATIONS}$${bytesToBase64Url(salt)}$${bytesToBase64Url(derived)}`;
+}
+
+/** Verify a password against a stored PBKDF2 hash without leaking timing. */
+export async function verifyPasswordHash(password: string, stored: string): Promise<boolean> {
+  if (!password || password.length > 256 || !stored) return false;
+  const parts = stored.split("$");
+  if (parts.length !== 5) return false;
+  const [scheme, digest, iterationsRaw, saltRaw, hashRaw] = parts;
+  if (scheme !== PASSWORD_SCHEME || digest !== PASSWORD_DIGEST) return false;
+  const iterations = Number(iterationsRaw);
+  if (!Number.isInteger(iterations) || iterations < 100_000 || iterations > 2_000_000) return false;
+  const salt = base64UrlToBytes(saltRaw);
+  const expected = base64UrlToBytes(hashRaw);
+  if (!salt || !expected || expected.length !== 32) return false;
+  try {
+    const actual = await derivePasswordBits(password, salt, iterations);
+    return timingSafeEqual(actual, expected);
+  } catch {
+    return false;
+  }
+}
+
 async function importHmacKey(secret: string): Promise<CryptoKey> {
   return crypto.subtle.importKey(
     "raw",
@@ -74,11 +140,17 @@ export async function createAdminSession(
   secret: string,
   ttlSeconds = 8 * 60 * 60,
   nowMs: number = Date.now(),
+  claims: SessionClaims = {},
 ): Promise<{ token: string; expiresAt: number }> {
   if (!secret) throw new Error("missing_session_secret");
   const now = Math.floor(nowMs / 1000);
+  const role: AdminRole = claims.role === "admin" ? "admin" : "super_admin";
   const payload: AdminSession = {
     sub: "admin",
+    role,
+    adminId: role === "admin" ? (claims.adminId ?? null) : null,
+    username: claims.username ?? "admin",
+    sv: claims.sessionVersion ?? 0,
     iat: now,
     exp: now + ttlSeconds,
     jti: crypto.randomUUID(),
@@ -121,9 +193,17 @@ export async function verifyAdminSession(
     const payload = parsed as Partial<AdminSession>;
     const now = Math.floor(nowMs / 1000);
     if (payload.sub !== "admin") return null;
+    if (payload.role !== "super_admin" && payload.role !== "admin") return null;
     if (typeof payload.exp !== "number" || typeof payload.iat !== "number") return null;
     if (payload.exp <= now || payload.iat > now + 60) return null;
     if (typeof payload.jti !== "string" || !payload.jti) return null;
+    if (typeof payload.username !== "string" || !payload.username) return null;
+    if (typeof payload.sv !== "number" || !Number.isInteger(payload.sv) || payload.sv < 0) return null;
+    if (payload.role === "admin") {
+      if (typeof payload.adminId !== "string" || !payload.adminId) return null;
+    } else if (payload.adminId !== null) {
+      return null;
+    }
     return payload as AdminSession;
   } catch {
     return null;
