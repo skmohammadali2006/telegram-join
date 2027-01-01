@@ -46,8 +46,11 @@ backend. It deploys to GitHub Pages out of the box.
   link in `track-click` and in `record_admin_click`, while manual pause and
   resume still work independently.
 - **Optional Telegram joins.** Join counts come from the Telegram Bot API.
-  The primary page uses `TELEGRAM_CHAT_ID` plus the webhook; admin workspaces
-  use a per-account chat ID (or a public `t.me/username` link) and **Sync now**.
+  One bot and webhook serve every workspace. The primary page uses
+  `TELEGRAM_CHAT_ID`; admin workspaces use their public `t.me/username` link
+  or the private chat ID entered by that admin. Matching webhook updates
+  refresh the correct workspace automatically, and **Sync now** remains
+  available for an immediate/manual refresh.
 - **Privacy-conscious by design.** Clicks are anonymous: no IP addresses, no
   cookies, no IDs. Only country, device label and referrer hostname are stored,
   and old rows are pruned automatically.
@@ -229,17 +232,19 @@ on any `401`.
 ### Join tracking
 
 `total_joins` is the chat's current member count from Telegram's
-`getChatMemberCount`. For the primary page it is refreshed by **Sync now** in
-Settings or by Telegram's `chat_member` / `my_chat_member` webhook. For an
-admin workspace it is refreshed by that admin's **Sync now** using the account's
-`telegram_chat_id` or the `@username` derived from their public `t.me` link.
-Private invite links need an explicit numeric chat ID, which the super admin can
-set when creating or editing the admin.
+`getChatMemberCount`. The same webhook receives updates for every workspace;
+it matches the primary chat or an admin's public link/private chat ID and
+refreshes that workspace. **Sync now** can also refresh any workspace manually.
+
+The dashboard automatically resolves the configured bot's public username from
+the server token and shows each workspace the bot to add as an administrator.
+Normal admins do not receive the bot token. Public links need no chat ID.
+Private invite links need the numeric chat ID entered by that admin in their
+own Settings.
 
 The webhook is authenticated by comparing the
 `X-Telegram-Bot-Api-Secret-Token` header with `TELEGRAM_WEBHOOK_SECRET` in
-constant time, and ignores updates for any chat other than the configured
-primary chat.
+constant time, and ignores updates that do not match a configured workspace.
 
 ### Data model and security
 

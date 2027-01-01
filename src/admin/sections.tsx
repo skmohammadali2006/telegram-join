@@ -872,10 +872,11 @@ export function SettingsSection({
     }, 1800);
   };
 
+  const botUsername = overview.bot.username;
   const syncMessage = overview.bot.connected
     ? overview.bot.webhook_configured
       ? "Member changes refresh automatically through the Telegram webhook."
-      : "The webhook only updates the primary page, so press Sync now whenever you want a fresh count."
+      : "Press Sync now whenever you want a fresh count."
     : !overview.bot.token_configured
       ? "Join sync needs TELEGRAM_BOT_TOKEN configured in the server secrets."
       : isAdminWorkspace
@@ -1063,6 +1064,22 @@ export function SettingsSection({
         </div>
 
         <p className="section-text">{syncMessage}</p>
+
+        {botUsername ? (
+          <p className="section-text">
+            Add{" "}
+            <a
+              className="text-link"
+              href={`https://t.me/${botUsername}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              @{botUsername}
+            </a>{" "}
+            as an administrator in this channel, then use Sync now once. Later join and leave updates
+            arrive automatically through the webhook.
+          </p>
+        ) : null}
 
         <div className="sync-row">
           <span className="muted">

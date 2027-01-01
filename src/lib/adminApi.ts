@@ -80,6 +80,7 @@ export type Overview = {
     token_configured: boolean;
     chat_id_configured: boolean;
     webhook_configured: boolean;
+    username: string | null;
   };
   daily: DailyClicks[];
   hourly: HourlyClicks[];

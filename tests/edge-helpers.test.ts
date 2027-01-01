@@ -18,6 +18,7 @@ import {
 } from "../supabase/functions/_shared/http.ts";
 import {
   describeDevice,
+  fetchTelegramBotUsername,
   fetchTelegramMemberCount,
   isPlaceholderTelegramUrl,
   matchesTrackedChat,
@@ -149,6 +150,21 @@ test("fetchTelegramMemberCount reads the Bot API result and never leaks the toke
     ok: false,
     description: "invalid_member_count",
   });
+});
+
+test("fetchTelegramBotUsername returns only a sanitized public bot username", async () => {
+  const okFetch = (async () =>
+    json({ ok: true, result: { id: 42, username: "telegram_join_bot" } })) as unknown as typeof fetch;
+  assert.equal(await fetchTelegramBotUsername("SECRET_TOKEN", okFetch), "telegram_join_bot");
+
+  const invalidFetch = (async () =>
+    json({ ok: true, result: { id: 42, username: "not valid" } })) as unknown as typeof fetch;
+  assert.equal(await fetchTelegramBotUsername("SECRET_TOKEN", invalidFetch), null);
+
+  const failFetch = (async () =>
+    json({ ok: false, description: "Unauthorized" }, 401)) as unknown as typeof fetch;
+  assert.equal(await fetchTelegramBotUsername("SECRET_TOKEN", failFetch), null);
+  assert.equal(await fetchTelegramBotUsername("", okFetch), null);
 });
 
 test("describeDevice produces compact device labels", () => {

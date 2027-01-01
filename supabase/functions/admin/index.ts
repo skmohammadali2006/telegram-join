@@ -25,6 +25,7 @@ import {
   validatePaidUntil,
 } from "../_shared/payments.ts";
 import {
+  fetchTelegramBotUsername,
   fetchTelegramMemberCount,
   isPlaceholderTelegramUrl,
   fetchTelegramChannelInfo,
@@ -282,6 +283,20 @@ function isUuid(value: unknown): value is string {
   return typeof value === "string" && UUID_RE.test(value);
 }
 
+let cachedBotUsername: { token: string; username: string | null; expiresAt: number } | null = null;
+
+async function resolveBotUsername(token: string, fetchImpl: FetchLike): Promise<string | null> {
+  const cleanToken = token.trim();
+  if (!cleanToken) return null;
+  const now = Date.now();
+  if (cachedBotUsername?.token === cleanToken && cachedBotUsername.expiresAt > now) {
+    return cachedBotUsername.username;
+  }
+  const username = await fetchTelegramBotUsername(cleanToken, fetchImpl);
+  cachedBotUsername = { token: cleanToken, username, expiresAt: now + 5 * 60 * 1000 };
+  return username;
+}
+
 async function channelMetaPatch(url: string, fetchImpl: FetchLike): Promise<Record<string, unknown>> {
   const info = await fetchTelegramChannelInfo(url, fetchImpl);
   return {
@@ -381,6 +396,7 @@ async function buildOverview(
   ]);
 
   const botToken = (env.TELEGRAM_BOT_TOKEN ?? "").trim();
+  const botUsername = await resolveBotUsername(botToken, fetchImpl);
   const chatId = resolveTelegramChatId(
     adminId ? (actor.admin?.telegram_chat_id ?? "") : env.TELEGRAM_CHAT_ID,
     settings.url,
@@ -417,7 +433,8 @@ async function buildOverview(
       connected: Boolean(botToken && chatId),
       token_configured: Boolean(botToken),
       chat_id_configured: Boolean(chatId),
-      webhook_configured: adminId ? false : Boolean((env.TELEGRAM_WEBHOOK_SECRET ?? "").trim()),
+      webhook_configured: Boolean((env.TELEGRAM_WEBHOOK_SECRET ?? "").trim()),
+      username: botUsername,
     },
     daily: normalizeDaily(dailyRows),
     hourly: normalizeHourly(hourlyRows),

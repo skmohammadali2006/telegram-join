@@ -171,6 +171,33 @@ export type MemberCountResult =
   | { ok: true; count: number }
   | { ok: false; description: string };
 
+/** Resolve the configured bot's public username via getMe. The token is never returned or logged. */
+export async function fetchTelegramBotUsername(
+  botToken: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<string | null> {
+  const token = botToken.trim();
+  if (!token) return null;
+
+  try {
+    const response = await fetchImpl(`https://api.telegram.org/bot${token}/getMe`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+      signal: AbortSignal.timeout(5000),
+    });
+    const payload = (await response.json().catch(() => null)) as
+      | { ok?: boolean; result?: { username?: unknown } }
+      | null;
+    const username = payload?.result?.username;
+    if (!response.ok || !payload?.ok || typeof username !== "string") return null;
+    const clean = username.trim().replace(/^@/, "");
+    return /^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(clean) ? clean : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Call Telegram's getChatMemberCount. The bot token is never returned or logged. */
 export async function fetchTelegramMemberCount(
   botToken: string,

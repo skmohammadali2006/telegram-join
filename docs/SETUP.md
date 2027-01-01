@@ -327,11 +327,14 @@ Click tracking works immediately. **Telegram joins** are the chat's current
 member count, read from the Telegram Bot API. Until a workspace has synced
 joins, its dashboard shows "Not synced".
 
-- The **primary page** uses the `TELEGRAM_CHAT_ID` secret and can refresh
-  automatically through the Telegram webhook.
-- **Admin workspaces** use the chat ID the super admin saved on the account, or
-  a public `@username` derived from their link. They refresh with **Sync now**.
-  The webhook only updates the primary page.
+- The **primary page** uses the `TELEGRAM_CHAT_ID` secret.
+- **Admin workspaces** use a public `@username` derived from their link, or the
+  numeric private chat ID entered by that admin in their own Settings.
+- One webhook serves all workspaces and automatically refreshes the matching
+  workspace. **Sync now** remains available for an immediate/manual refresh.
+- The dashboard resolves the configured bot's public username server-side and
+  shows it in each workspace's Join sync section; admins never receive the
+  bot token.
 
 ### 6.1 Create the bot and add it to your chat
 
@@ -379,10 +382,10 @@ supabase functions deploy
 Refresh `/admin`: **Settings → Join sync** should now say **Connected**. Press
 **Sync now** and the Telegram joins figure fills with the current member count.
 
-### 6.3 Register the webhook (automatic refresh for the primary page)
+### 6.3 Register the webhook (automatic refresh for every workspace)
 
-The webhook keeps the primary page's join count fresh whenever someone enters
-or leaves the chat. It needs your project URL and the webhook secret. Pass the
+The webhook keeps join counts fresh whenever someone enters or leaves a
+configured chat. It needs your project URL and the webhook secret. Pass the
 function URL directly, or let the helper reuse `VITE_SUPABASE_URL` from `.env`:
 
 ```bash
@@ -538,7 +541,7 @@ Analytics, Activity and Settings. Their Settings page shows their public
 | Login says "Too many attempts" | 8 failed sign-ins from one IP within 15 minutes | Wait 15 minutes |
 | Creating an admin fails with "That username is already in use" | Another admin (or the reserved super admin username) already has it | Choose a different username |
 | "Telegram didn't return the member count" on Sync now | Bot not in chat / not admin, wrong chat id, or wrong token | Check the workspace's chat ID and that the bot is an admin; try `getChat` URL from step 6.1 |
-| Joins update on **Sync now** but not automatically | Webhook not registered, bot not admin, secret mismatch, or the workspace is an admin workspace | Run `pnpm set-webhook` and `pnpm set-webhook --info`; note the webhook only auto-updates the primary page, so use Sync now for admin workspaces |
+| Joins update on **Sync now** but not automatically | Webhook not registered, bot not admin, secret mismatch, or the chat does not match the workspace link/chat ID | Run `pnpm set-webhook` and `pnpm set-webhook --info`; confirm this workspace's public link or admin-entered private chat ID identifies the channel and that the bot is an administrator there |
 | Dashboard says "Auto-refresh" instead of "Live" | Realtime not receiving `stats` updates | Check **Database → Publications** includes `stats`; counts still refresh every 20 seconds |
 | `/admin` returns 404 on refresh | Host has no SPA rewrite | Deploy with the included `vercel.json` / `netlify.toml`, or rewrite all paths to `/index.html` |
 | Saving the link fails with "Enter a valid Telegram link" | URL is not a Telegram domain | Use `https://t.me/…`; fragments (`#…`) are dropped |

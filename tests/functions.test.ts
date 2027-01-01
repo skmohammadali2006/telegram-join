@@ -178,6 +178,9 @@ function createBackend(overrides = {}) {
       if (state.telegramFails) {
         return json({ ok: false, description: "Bad Request: chat not found" }, 400);
       }
+      if (url.pathname.endsWith("/getMe")) {
+        return json({ ok: true, result: { id: 999, username: state.botUsername ?? "telegram_join_bot" } });
+      }
       return json({ ok: true, result: state.telegramMembers });
     }
 
@@ -596,7 +599,8 @@ test("admin accounts sign in with username and password and stay scoped to their
   assert.equal(overview.workspace.kind, "admin");
   assert.equal(overview.workspace.username, "alice");
   assert.equal(overview.telegram.url, "https://t.me/alice_channel");
-  assert.equal(overview.bot.webhook_configured, false);
+  assert.equal(overview.bot.webhook_configured, true);
+  assert.equal(overview.bot.username, "telegram_join_bot");
 
   // Updating the link writes the admin workspace, never the primary settings.
   const saved = await handleAdmin(
@@ -671,6 +675,7 @@ test("admin overview returns stats, chart data, recent activity and Telegram sta
     token_configured: true,
     chat_id_configured: true,
     webhook_configured: true,
+    username: "telegram_join_bot",
   });
   assert.equal(overview.daily.length, 14);
   assert.equal(overview.daily.at(-1).clicks, 2);
@@ -1402,6 +1407,53 @@ test("telegram webhook requires its secret token and ignores non-join updates", 
     fetchImpl,
   );
   assert.equal(get.status, 405);
+});
+
+test("telegram webhook routes public and private updates to the matching admin workspace", async () => {
+  const { state, fetchImpl } = createBackend();
+  await seedAdmin(state, {
+    username: "alice",
+    telegram_url: "https://t.me/alice_channel",
+    telegram_chat_id: "-100777",
+    total_joins: 12,
+  });
+  state.telegramMembers = 555;
+
+  const publicUpdate = await handleTelegramWebhook(
+    webhookRequest({
+      update_id: 20,
+      chat_member: {
+        chat: { id: -100888, username: "alice_channel" },
+        old_chat_member: { status: "left" },
+        new_chat_member: { status: "member" },
+      },
+    }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(publicUpdate.status, 200);
+  assert.deepEqual(await publicUpdate.json(), { ok: true, synced: true });
+  assert.deepEqual(state.telegramCalls.at(-1).body, { chat_id: "@alice_channel" });
+  assert.equal(state.adminWorkspaces[0].total_joins, 555);
+  assert.equal(state.stats.total_joins, null);
+
+  state.telegramMembers = 556;
+  const privateUpdate = await handleTelegramWebhook(
+    webhookRequest({
+      update_id: 21,
+      my_chat_member: {
+        chat: { id: -100777 },
+        new_chat_member: { status: "administrator" },
+      },
+    }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(privateUpdate.status, 200);
+  assert.deepEqual(await privateUpdate.json(), { ok: true, synced: true });
+  assert.deepEqual(state.telegramCalls.at(-1).body, { chat_id: "-100777" });
+  assert.equal(state.adminWorkspaces[0].total_joins, 556);
+  assert.equal(state.stats.total_joins, null);
 });
 
 test("telegram webhook refreshes joins for the tracked chat and tolerates failures", async () => {
