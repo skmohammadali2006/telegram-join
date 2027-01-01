@@ -128,13 +128,43 @@ function safeTelegramPhotoUrl(raw: string | null): string | null {
 export async function fetchTelegramChannelInfo(
   telegramUrl: string,
   fetchImpl: FetchLike = fetch,
+  privateChat?: { chatId: string | null; botToken: string | null; photoProxyBaseUrl?: string | null },
 ): Promise<ChannelInfo> {
   const normalized = normalizeTelegramUrl(telegramUrl);
   if (!normalized) return { title: null, description: null, photoUrl: null };
 
   const url = new URL(normalized);
   const username = url.pathname.replace(/^\/+/, "").split("/")[0] ?? "";
-  if (!username || username.startsWith("+") || username === "joinchat" || username === "c" || username === "s") {
+  const isPrivateInvite = username.startsWith("+") || username === "joinchat";
+  if (isPrivateInvite && privateChat?.chatId && privateChat.botToken) {
+    try {
+      const response = await fetchImpl(`https://api.telegram.org/bot${privateChat.botToken}/getChat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chat_id: privateChat.chatId }),
+        signal: AbortSignal.timeout(7000),
+      });
+      const payload = (await response.json().catch(() => null)) as {
+        ok?: boolean;
+        result?: { title?: unknown; description?: unknown; photo?: { big_file_id?: unknown; small_file_id?: unknown } };
+      } | null;
+      if (response.ok && payload?.ok && payload.result) {
+        const title = typeof payload.result.title === "string" ? payload.result.title.trim().slice(0, 120) : null;
+        const description = typeof payload.result.description === "string" ? payload.result.description.trim().slice(0, 280) || null : null;
+        const fileId = typeof payload.result.photo?.big_file_id === "string"
+          ? payload.result.photo.big_file_id
+          : typeof payload.result.photo?.small_file_id === "string" ? payload.result.photo.small_file_id : null;
+        const photoUrl = fileId && privateChat.photoProxyBaseUrl
+          ? `${privateChat.photoProxyBaseUrl}?file_id=${encodeURIComponent(fileId)}`
+          : null;
+        return { title, description, photoUrl };
+      }
+    } catch {
+      return { title: null, description: null, photoUrl: null };
+    }
+    return { title: null, description: null, photoUrl: null };
+  }
+  if (!username || isPrivateInvite || username === "c" || username === "s") {
     return { title: null, description: null, photoUrl: null };
   }
   if (!/^[A-Za-z][A-Za-z0-9_]{3,}$/i.test(username)) {
