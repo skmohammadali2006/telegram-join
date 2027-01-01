@@ -67,7 +67,6 @@ function CreateAdminForm({
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [telegramUrl, setTelegramUrl] = useState("");
-  const [chatId, setChatId] = useState("");
   const [monthlyFee, setMonthlyFee] = useState("");
   const [currency, setCurrency] = useState("USD");
   const [paidUntil, setPaidUntil] = useState("");
@@ -114,7 +113,6 @@ function CreateAdminForm({
         display_name: cleanName,
         password,
         telegram_url: telegramUrl.trim(),
-        telegram_chat_id: chatId.trim(),
         monthly_fee_cents: feeCents,
         currency: cleanCurrency,
         paid_until: paidUntil || null,
@@ -224,28 +222,6 @@ function CreateAdminForm({
           />
         </div>
 
-        <div className="field">
-          <label htmlFor="new-admin-chat-id">Telegram chat ID (optional)</label>
-          <input
-            id="new-admin-chat-id"
-            name="telegram_chat_id"
-            type="text"
-            value={chatId}
-            onChange={(event) => {
-              setChatId(event.target.value);
-              if (error) setError(null);
-            }}
-            placeholder="-1001234567890 or @channel"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            disabled={busy}
-            aria-describedby="new-admin-chat-id-help"
-          />
-          <span className="field-help" id="new-admin-chat-id-help">
-            Needed for private invite links. Public t.me links work without it.
-          </span>
-        </div>
         <div className="field">
           <label htmlFor="new-admin-monthly-fee">Monthly fee (optional)</label>
           <input
@@ -364,7 +340,6 @@ function AdminEditor({
   onUnauthorized: () => void;
 }) {
   const [displayName, setDisplayName] = useState(workspace.display_name);
-  const [chatId, setChatId] = useState(workspace.telegram_chat_id ?? "");
   const [telegramUrl, setTelegramUrl] = useState(
     workspace.is_placeholder ? "" : workspace.telegram_url,
   );
@@ -398,7 +373,6 @@ function AdminEditor({
         await updateAdmin(token, {
           admin_id: workspace.id,
           display_name: cleanName,
-          telegram_chat_id: chatId.trim() || null,
           telegram_url: telegramUrl.trim(),
         });
         onSaved(`Admin @${workspace.username} updated.`);
@@ -463,24 +437,6 @@ function AdminEditor({
                   if (error) setError(null);
                 }}
                 maxLength={60}
-                disabled={busy}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor={`edit-chat-${workspace.id}`}>Telegram chat ID</label>
-              <input
-                id={`edit-chat-${workspace.id}`}
-                name="telegram_chat_id"
-                type="text"
-                value={chatId}
-                onChange={(event) => {
-                  setChatId(event.target.value);
-                  if (error) setError(null);
-                }}
-                placeholder="-1001234567890 or @channel"
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
                 disabled={busy}
               />
             </div>

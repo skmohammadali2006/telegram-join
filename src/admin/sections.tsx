@@ -800,12 +800,14 @@ type SettingsProps = {
   overview: Overview;
   days: RangeDays;
   linkDraft: string;
+  chatIdDraft: string;
   savingLink: boolean;
   linkError: string | null;
   syncing: boolean;
   syncError: string | null;
   copied: boolean;
   onLinkDraftChange: (value: string) => void;
+  onChatIdDraftChange: (value: string) => void;
   onSaveLink: (event: FormEvent<HTMLFormElement>) => void;
   onSync: () => void;
   onCopy: () => void;
@@ -826,12 +828,14 @@ export function SettingsSection({
   overview,
   days,
   linkDraft,
+  chatIdDraft,
   savingLink,
   linkError,
   syncing,
   syncError,
   copied,
   onLinkDraftChange,
+  onChatIdDraftChange,
   onSaveLink,
   onSync,
   onCopy,
@@ -875,7 +879,7 @@ export function SettingsSection({
     : !overview.bot.token_configured
       ? "Join sync needs TELEGRAM_BOT_TOKEN configured in the server secrets."
       : isAdminWorkspace
-        ? "Use a public t.me/username link, or ask the super admin to set a chat ID on this account for a private invite."
+        ? "Use a public t.me/username link, or enter the private channel chat ID in this Settings page."
         : "Add TELEGRAM_CHAT_ID to the server secrets so the bot knows which chat to count.";
 
   return (
@@ -1023,6 +1027,28 @@ export function SettingsSection({
             </p>
           )}
         </form>
+
+        {role === "admin" ? (
+          <div className="link-form" style={{ marginTop: "var(--space-md)" }}>
+            <label htmlFor="telegram-private-chat-id">Private channel chat ID (admin only)</label>
+            <input
+              id="telegram-private-chat-id"
+              name="telegram_private_chat_id"
+              type="text"
+              value={chatIdDraft}
+              onChange={(event) => onChatIdDraftChange(event.target.value)}
+              placeholder="-1001234567890"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              disabled={savingLink}
+              aria-describedby="telegram-private-chat-id-help"
+            />
+            <p className="field-help" id="telegram-private-chat-id-help">
+              Enter this only for a private t.me/+invite link. Public t.me/username channels do not need a chat ID.
+            </p>
+          </div>
+        ) : null}
       </section>
 
       <section className="section-block" aria-labelledby="sync-title">

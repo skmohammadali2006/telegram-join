@@ -130,6 +130,7 @@ export function AdminDashboard({ token, onLogout }: Props) {
   const [active, setActive] = useState<SectionId>(() => readInitialSection());
 
   const [linkDraft, setLinkDraft] = useState("");
+  const [chatIdDraft, setChatIdDraft] = useState("");
   const [savingLink, setSavingLink] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -169,6 +170,7 @@ export function AdminDashboard({ token, onLogout }: Props) {
     if (lastServerUrl.current !== next.telegram.url) {
       lastServerUrl.current = next.telegram.url;
       setLinkDraft(next.telegram.url);
+      setChatIdDraft(next.telegramChatId ?? "");
       setLinkError(null);
     }
     if (!daysTouched.current) {
@@ -432,7 +434,12 @@ export function AdminDashboard({ token, onLogout }: Props) {
     setSavingLink(true);
     setLinkError(null);
     try {
-      const next = await updateTelegramLink(token, candidate, daysRef.current);
+      const next = await updateTelegramLink(
+        token,
+        candidate,
+        daysRef.current,
+        overview.role === "admin" ? chatIdDraft.trim() || null : undefined,
+      );
       applyOverview(next);
       lastServerUrl.current = next.telegram.url;
       setLinkDraft(next.telegram.url);
@@ -611,6 +618,7 @@ export function AdminDashboard({ token, onLogout }: Props) {
               overview={overview}
               days={days}
               linkDraft={linkDraft}
+              chatIdDraft={chatIdDraft}
               savingLink={savingLink}
               linkError={linkError}
               syncing={syncing}
@@ -618,6 +626,10 @@ export function AdminDashboard({ token, onLogout }: Props) {
               copied={copied}
               onLinkDraftChange={(value) => {
                 setLinkDraft(value);
+                if (linkError) setLinkError(null);
+              }}
+              onChatIdDraftChange={(value) => {
+                setChatIdDraft(value);
                 if (linkError) setLinkError(null);
               }}
               onSaveLink={handleSaveLink}

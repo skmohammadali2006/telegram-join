@@ -406,6 +406,7 @@ async function buildOverview(
       is_payment_due: actor.admin ? isPaymentDue(actor.admin.paid_until) : false,
     },
     stats,
+    telegramChatId: actor.admin?.telegram_chat_id ?? null,
     telegram: {
       url: settings.url,
       source: settings.source,
@@ -615,6 +616,26 @@ async function handleUpdateLink(
 
   const now = new Date().toISOString();
   const meta = await channelMetaPatch(normalized, fetchImpl);
+
+  if (actor.admin && "telegram_chat_id" in body) {
+    const chatIdResult = validateChatId(body.telegram_chat_id);
+    if (!chatIdResult.ok) {
+      return errorResponse(
+        request,
+        env,
+        422,
+        "invalid_chat_id",
+        "Enter a numeric chat ID such as -1001234567890 or a public @channel username.",
+      );
+    }
+    await dbUpdate(
+      db,
+      "admins",
+      `id=eq.${actor.admin.id}`,
+      { telegram_chat_id: chatIdResult.value, updated_at: now },
+      fetchImpl,
+    );
+  }
   if (actor.admin) {
     const updated = await dbUpdate<AdminWorkspaceRow[]>(
       db,
@@ -1128,7 +1149,7 @@ async function handleCreateAdmin(
       "Enter a valid Telegram link, such as https://t.me/your_channel or https://t.me/+inviteHash.",
     );
   }
-  const chatIdResult = validateChatId(body.telegram_chat_id);
+  const chatIdResult = validateChatId(body.telegram_chat_id ?? null);
   if (!chatIdResult.ok) {
     return errorResponse(
       request,
@@ -1181,7 +1202,7 @@ async function handleCreateAdmin(
         username,
         display_name: displayName,
         password_hash: passwordHash,
-        telegram_chat_id: chatIdResult.value,
+        telegram_chat_id: null,
         is_active: true,
         session_version: 1,
         paid_until: paidUntilResult.value,
@@ -1228,7 +1249,7 @@ async function handleCreateAdmin(
     {
       admin: publicAdmin({
         ...created,
-        telegram_chat_id: chatIdResult.value,
+        telegram_chat_id: null,
         paid_until: paidUntilResult.value,
         monthly_fee_cents: feeResult.value,
         currency: currencyResult.value,
@@ -1268,19 +1289,6 @@ async function handleUpdateAdmin(
       return errorResponse(request, env, 422, "invalid_display_name", "Enter a display name up to 60 characters.");
     }
     patch.display_name = displayName;
-  }
-  if ("telegram_chat_id" in body) {
-    const chatIdResult = validateChatId(body.telegram_chat_id);
-    if (!chatIdResult.ok) {
-      return errorResponse(
-        request,
-        env,
-        422,
-        "invalid_chat_id",
-        "Enter a numeric chat ID such as -1001234567890 or a public @channel username.",
-      );
-    }
-    patch.telegram_chat_id = chatIdResult.value;
   }
   if ("is_active" in body) {
     if (typeof body.is_active !== "boolean") {
@@ -1379,9 +1387,6 @@ async function handleUpdateAdmin(
     admin: publicAdmin({
       ...existing,
       ...(patch.display_name !== undefined ? { display_name: patch.display_name as string } : {}),
-      ...(patch.telegram_chat_id !== undefined
-        ? { telegram_chat_id: patch.telegram_chat_id as string | null }
-        : {}),
       ...(patch.is_active !== undefined ? { is_active: patch.is_active as boolean } : {}),
       ...(patch.paid_until !== undefined ? { paid_until: patch.paid_until as string | null } : {}),
       ...(patch.monthly_fee_cents !== undefined

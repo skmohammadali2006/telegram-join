@@ -827,7 +827,7 @@ test("super admin creates, updates, resets and deletes admin accounts with hashe
   assert.equal(createdResponse.status, 201);
   const createdBody = await createdResponse.json();
   assert.equal(createdBody.admin.username, "bob_ops");
-  assert.equal(createdBody.admin.telegram_chat_id, "@bob_channel");
+  assert.equal(createdBody.admin.telegram_chat_id, null);
   assert.ok(!JSON.stringify(createdBody).includes("bob-password-123"));
   assert.ok(!JSON.stringify(createdBody).includes("password_hash"));
   assert.equal(state.admins.length, 1);
@@ -845,10 +845,21 @@ test("super admin creates, updates, resets and deletes admin accounts with hashe
   assert.equal(duplicate.status, 409);
   assert.equal((await duplicate.json()).error, "username_taken");
 
-  // The new admin can sign in right away.
+  // The new admin can sign in right away and owns their private chat ID.
   const adminToken = await loginAs(fetchImpl, "bob_ops", "bob-password-123");
+  const chatIdSaved = await handleAdmin(
+    adminRequest({
+      action: "update-link",
+      telegram_url: "https://t.me/bob_private",
+      telegram_chat_id: "-1001234567890",
+    }, { token: adminToken }),
+    BASE_ENV,
+    fetchImpl,
+  );
+  assert.equal(chatIdSaved.status, 200);
+  assert.equal(state.admins[0].telegram_chat_id, "-1001234567890");
 
-  // Update profile, chat id, link and pause the account.
+  // Super admin updates profile and link but cannot set the private chat ID.
   const updated = await handleAdmin(
     adminRequest({
       action: "update-admin",

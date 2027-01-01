@@ -68,6 +68,7 @@ export type Overview = {
   user: SessionUser;
   workspace: WorkspaceInfo;
   stats: PublicStats;
+  telegramChatId: string | null;
   telegram: {
     url: string;
     source: "dashboard" | "environment" | "placeholder";
@@ -271,9 +272,15 @@ export async function updateTelegramLink(
   token: string,
   telegramUrl: string,
   days = 14,
+  telegramChatId?: string | null,
 ): Promise<Overview> {
   const response = await adminRequest<{ overview: Overview }>(
-    { action: "update-link", telegram_url: telegramUrl, days },
+    {
+      action: "update-link",
+      telegram_url: telegramUrl,
+      days,
+      ...(telegramChatId !== undefined ? { telegram_chat_id: telegramChatId } : {}),
+    },
     token,
   );
   return response.overview;
@@ -314,7 +321,6 @@ export async function createAdmin(
     display_name: string;
     password: string;
     telegram_url: string;
-    telegram_chat_id: string;
     paid_until?: string | null;
     monthly_fee_cents?: number;
     currency?: string;
@@ -324,7 +330,6 @@ export async function createAdmin(
     {
       action: "create-admin",
       ...input,
-      telegram_chat_id: input.telegram_chat_id.trim() || null,
       paid_until: input.paid_until || null,
     },
     token,
