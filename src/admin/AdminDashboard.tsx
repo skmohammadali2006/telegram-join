@@ -521,7 +521,7 @@ export function AdminDashboard({ token, onLogout }: Props) {
       role={role ?? "admin"}
       displayName={overview?.user.display_name ?? "Admin"}
       username={overview?.user.username ?? "admin"}
-      landingUrl={workspaceLanding}
+      landingUrl={workspaceLandingAbsolute}
       onLogout={handleLogoutClick}
     >
       {!overview ? (
