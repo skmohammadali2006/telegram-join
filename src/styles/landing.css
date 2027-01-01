@@ -61,6 +61,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  width: 100%;
+  min-width: 0;
   gap: var(--space-sm);
 }
 
@@ -83,13 +85,16 @@
 }
 
 .landing__title {
-  max-width: 12ch;
+  width: 100%;
+  max-width: 20ch;
+  min-width: 0;
   color: var(--color-ink);
   font-size: var(--text-display-s);
   font-weight: 600;
   letter-spacing: -0.03em;
   line-height: 1.02;
   text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 .landing__description {
@@ -113,8 +118,22 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  width: 100%;
+  min-width: 0;
   gap: var(--space-sm);
   margin-top: var(--space-xl);
+}
+
+.landing .join-button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+}
+
+.landing .join-button__label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .join-button {
