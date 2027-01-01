@@ -121,8 +121,26 @@ export function LandingPage() {
     openingRef.current = true;
     setOpening(true);
     recordTelegramClick(adminSlugRef.current);
-    // Let the anchor navigate to the exact URL returned by the workspace
-    // preview. Tracking is fire-and-forget and cannot replace the destination.
+
+    // Android browsers do not always hand an ordinary t.me invite URL to the
+    // Telegram app. Use an Android intent for the app, with the exact saved
+    // invite URL as the browser fallback. This is started synchronously from
+    // the tap, so the browser treats it as a user-initiated app launch.
+    if (/Android/i.test(window.navigator.userAgent) && telegramUrl) {
+      event.preventDefault();
+      try {
+        const destination = new URL(telegramUrl);
+        const telegramPath = `${destination.pathname.replace(/^\\/+/, "")}${destination.search}`;
+        const fallback = encodeURIComponent(telegramUrl);
+        const intentUrl =
+          `intent://t.me/${telegramPath}#Intent;scheme=https;package=org.telegram.messenger;` +
+          `S.browser_fallback_url=${fallback};end`;
+        window.location.assign(intentUrl);
+      } catch {
+        window.location.assign(telegramUrl);
+      }
+    }
+    // On other platforms, the anchor opens the exact saved HTTPS invite URL.
   };
 
   return (
