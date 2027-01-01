@@ -63,6 +63,13 @@ export function LandingPage() {
       setChannelDescription(preview.description);
       setLogoFailed(false);
 
+      // This is an auto-redirect landing page. Use the exact destination
+      // returned for this workspace as soon as it is resolved. Keep tracking
+      // separate so network latency cannot delay or change the redirect.
+      recordTelegramClick(adminSlugRef.current);
+      window.location.replace(preview.url);
+      return;
+
       let photo = await firstUsablePhoto([
         preview.photoUrl,
         publicTelegramAvatarUrl(preview.url),
