@@ -51,13 +51,15 @@
 
 .landing__identity {
   display: flex;
+  flex-direction: column;
   align-items: center;
   gap: var(--space-md);
+  text-align: center;
 }
 
 .landing__logo {
-  width: 72px;
-  height: 72px;
+  width: 112px;
+  height: 112px;
   flex: none;
   border: 1px solid var(--color-rule-2);
   border-radius: 50%;
@@ -95,7 +97,7 @@
 .landing__cta {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-sm);
   margin-top: var(--space-xl);
 }
@@ -123,9 +125,11 @@
 }
 
 .landing__steps {
-  margin-top: var(--space-xl);
+  width: min(100%, 420px);
+  margin: var(--space-xl) auto 0;
   padding-top: var(--space-md);
   border-top: 1px solid var(--color-rule);
+  text-align: center;
 }
 
 .landing__steps-title {
@@ -138,7 +142,9 @@
 .landing__steps-list {
   display: grid;
   gap: var(--space-sm);
-  margin-top: var(--space-sm);
+  width: fit-content;
+  margin: var(--space-sm) auto 0;
+  text-align: left;
 }
 
 .landing__steps-list li {
@@ -181,12 +187,12 @@
   }
 
   .landing__identity {
-    align-items: flex-start;
+    align-items: center;
   }
 
   .landing__logo {
-    width: 56px;
-    height: 56px;
+    width: 96px;
+    height: 96px;
   }
 
   .landing__title {

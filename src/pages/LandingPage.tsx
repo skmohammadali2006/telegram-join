@@ -96,7 +96,6 @@ export function LandingPage() {
               <h1 id="landing-title" className="landing__title">
                 {channelTitle ? `Join ${channelTitle}` : "Join us on Telegram."}
               </h1>
-              <p className="landing__sub">One tap opens the conversation.</p>
             </div>
           </div>
 
@@ -116,9 +115,6 @@ export function LandingPage() {
                 <span className="spinner join-button__spinner" aria-hidden="true" />
               ) : null}
             </a>
-            <p className="landing__note" role="status" aria-live="polite">
-              {opening ? "Taking you to Telegram…" : "Opens in the Telegram app or browser"}
-            </p>
           </div>
 
           <section className="landing__steps" aria-labelledby="join-steps-title">
