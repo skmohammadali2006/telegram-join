@@ -1,0 +1,591 @@
+/* ==========================================================================
+   Landing page — one invitation, one action
+   ========================================================================== */
+
+.landing {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+  overflow: hidden;
+  background: #f5f8fb;
+  color: var(--ink);
+}
+
+.landing__backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.landing__grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(10, 27, 43, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(10, 27, 43, 0.055) 1px, transparent 1px);
+  background-size: 78px 78px;
+  -webkit-mask-image: radial-gradient(ellipse 78% 68% at 50% 42%, #000 15%, transparent 72%);
+  mask-image: radial-gradient(ellipse 78% 68% at 50% 42%, #000 15%, transparent 72%);
+}
+
+.landing__orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(6px);
+  will-change: transform;
+}
+
+.landing__orb--one {
+  top: -38%;
+  right: -16%;
+  width: clamp(420px, 62vw, 840px);
+  aspect-ratio: 1;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(42, 171, 238, 0.34) 0%,
+    rgba(42, 171, 238, 0.13) 38%,
+    rgba(42, 171, 238, 0) 70%
+  );
+  animation: landingDriftOne 18s ease-in-out infinite alternate;
+}
+
+.landing__orb--two {
+  bottom: -42%;
+  left: -14%;
+  width: clamp(360px, 48vw, 640px);
+  aspect-ratio: 1;
+  background: radial-gradient(
+    circle,
+    rgba(42, 171, 238, 0.18) 0%,
+    rgba(42, 171, 238, 0.05) 45%,
+    rgba(42, 171, 238, 0) 72%
+  );
+  animation: landingDriftTwo 22s ease-in-out infinite alternate;
+}
+
+.landing__ring {
+  position: absolute;
+  top: 47%;
+  left: 50%;
+  border: 1px solid rgba(42, 171, 238, 0.13);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.landing__ring--one {
+  width: min(74vw, 760px);
+  aspect-ratio: 1;
+}
+
+.landing__ring--two {
+  width: min(108vw, 1120px);
+  aspect-ratio: 1;
+  border-color: rgba(10, 27, 43, 0.055);
+}
+
+.landing__dots {
+  position: absolute;
+  top: 19%;
+  left: 7%;
+  width: 128px;
+  height: 96px;
+  background-image: radial-gradient(rgba(10, 27, 43, 0.2) 1.25px, transparent 1.25px);
+  background-size: 16px 16px;
+  opacity: 0.55;
+  -webkit-mask-image: linear-gradient(135deg, #000, transparent 82%);
+  mask-image: linear-gradient(135deg, #000, transparent 82%);
+}
+
+.landing__trail {
+  position: absolute;
+  right: 3%;
+  bottom: 1%;
+  width: clamp(260px, 34vw, 480px);
+  color: rgba(42, 171, 238, 0.4);
+  opacity: 0.8;
+}
+
+/* Header -------------------------------------------------------------------- */
+
+.landing__header {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  padding: clamp(20px, 3.6vw, 34px) clamp(20px, 4.6vw, 56px);
+  animation: riseIn 0.7s var(--ease) both;
+}
+
+.landing__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+/* Main ---------------------------------------------------------------------- */
+
+.landing__main {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: clamp(20px, 4vh, 48px) 24px clamp(64px, 11vh, 124px);
+}
+
+.landing__content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 980px;
+  text-align: center;
+}
+
+/* Emblem */
+
+.landing__emblem-wrap {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 156px;
+  height: 156px;
+  margin-bottom: 28px;
+  animation: riseIn 0.8s 0.04s var(--ease) both;
+}
+
+.landing__emblem-halo {
+  position: absolute;
+  width: 200px;
+  height: 200px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(42, 171, 238, 0.34) 0%, rgba(42, 171, 238, 0) 68%);
+  filter: blur(8px);
+}
+
+.landing__orbit {
+  position: absolute;
+  inset: 0;
+  border: 1px dashed rgba(42, 171, 238, 0.36);
+  border-radius: 50%;
+  animation: orbitSpin 36s linear infinite;
+}
+
+.landing__orbit-dot {
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: var(--blue);
+  box-shadow: 0 0 0 5px rgba(42, 171, 238, 0.16);
+}
+
+.landing__emblem {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 86px;
+  height: 86px;
+  border-radius: 28px;
+  background: linear-gradient(145deg, #3db9f5 0%, #2aabee 46%, #1485c7 100%);
+  color: #fff;
+  box-shadow:
+    0 30px 52px -18px rgba(22, 132, 197, 0.65),
+    0 10px 24px -14px rgba(7, 27, 46, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  animation: emblemFloat 7s ease-in-out infinite;
+}
+
+.landing__emblem::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), transparent 42%);
+  pointer-events: none;
+}
+
+.landing__emblem svg {
+  transform: rotate(-6deg) translateX(-1px);
+  filter: drop-shadow(0 5px 9px rgba(6, 74, 116, 0.25));
+}
+
+/* Copy */
+
+.landing__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 14px 7px 11px;
+  border: 1px solid rgba(10, 27, 43, 0.08);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.68);
+  color: #38536b;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.15em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  box-shadow: 0 8px 24px -18px rgba(7, 27, 46, 0.35);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  animation: riseIn 0.8s 0.12s var(--ease) both;
+}
+
+.landing__pulse {
+  position: relative;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--blue);
+  box-shadow: 0 0 0 4px rgba(42, 171, 238, 0.16);
+}
+
+.landing__pulse::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 1.5px solid rgba(42, 171, 238, 0.55);
+  border-radius: 50%;
+  animation: pulseRing 2.6s ease-out infinite;
+}
+
+.landing__title {
+  margin-top: 22px;
+  color: var(--ink);
+  font-size: clamp(3.3rem, 7.6vw, 6.8rem);
+  font-weight: 800;
+  letter-spacing: -0.06em;
+  line-height: 1;
+  text-wrap: balance;
+  animation: riseIn 0.9s 0.18s var(--ease) both;
+}
+
+.landing__title em {
+  display: inline-block;
+  padding: 0 0.06em 0.1em 0.01em;
+  color: var(--blue);
+  font-family: var(--serif);
+  font-size: 1.09em;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.025em;
+  line-height: 0.8;
+}
+
+.landing__sub {
+  max-width: 33rem;
+  margin-top: 22px;
+  color: #53687c;
+  font-size: clamp(1rem, 1.25vw, 1.125rem);
+  font-weight: 500;
+  line-height: 1.68;
+  text-wrap: balance;
+  animation: riseIn 0.9s 0.26s var(--ease) both;
+}
+
+/* Call to action */
+
+.landing__cta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  margin-top: clamp(30px, 4.5vh, 42px);
+  animation: riseIn 0.9s 0.34s var(--ease) both;
+}
+
+.join-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-width: 286px;
+  height: 66px;
+  padding: 0 26px 0 28px;
+  overflow: hidden;
+  border-radius: 999px;
+  /* Telegram's signature blue — the single primary action on this page. */
+  background: #2aabee;
+  color: #ffffff;
+  font-size: 1.1rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  line-height: 1;
+  text-decoration: none;
+  text-shadow: 0 1px 1px rgba(7, 55, 90, 0.2);
+  box-shadow:
+    0 22px 42px -16px rgba(42, 171, 238, 0.78),
+    0 8px 18px -10px rgba(7, 27, 46, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    inset 0 -1px 0 rgba(7, 70, 110, 0.15);
+  transition:
+    transform 0.22s var(--ease),
+    box-shadow 0.22s var(--ease);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.join-button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0) 48%);
+  pointer-events: none;
+}
+
+.join-button > * {
+  position: relative;
+  z-index: 1;
+}
+
+.join-button:hover {
+  transform: translateY(-3px);
+  box-shadow:
+    0 28px 52px -16px rgba(42, 171, 238, 0.9),
+    0 12px 22px -12px rgba(7, 27, 46, 0.28),
+    0 0 0 7px rgba(42, 171, 238, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    inset 0 -1px 0 rgba(7, 70, 110, 0.15);
+}
+
+.join-button:active {
+  transform: translateY(-1px) scale(0.99);
+}
+
+.join-button:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 5px;
+}
+
+.join-button__plane {
+  transform: rotate(-7deg);
+  transition: transform 0.3s var(--ease);
+}
+
+.join-button:hover .join-button__plane {
+  transform: rotate(-14deg) translate(1px, -1px) scale(1.05);
+}
+
+.join-button__arrow {
+  transition: transform 0.25s var(--ease);
+}
+
+.join-button:hover .join-button__arrow {
+  transform: translateX(4px);
+}
+
+.join-button[data-opening="true"] {
+  cursor: progress;
+}
+
+.join-button__spinner {
+  width: 19px;
+  height: 19px;
+  margin-left: 2px;
+  border-width: 2.4px;
+}
+
+.landing__note {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #6c8094;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.005em;
+  line-height: 1.4;
+}
+
+.landing__note::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #a7b6c4;
+}
+
+/* Decorative motion --------------------------------------------------------- */
+
+@keyframes emblemFloat {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(-8px) rotate(2deg);
+  }
+}
+
+@keyframes orbitSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes landingDriftOne {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(-4%, 5%, 0) scale(1.06);
+  }
+}
+
+@keyframes landingDriftTwo {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(5%, -4%, 0);
+  }
+}
+
+/* Responsive ---------------------------------------------------------------- */
+
+@media (max-width: 720px) {
+  .landing__ring--one {
+    top: 43%;
+    width: 132vw;
+  }
+
+  .landing__ring--two {
+    top: 43%;
+    width: 190vw;
+  }
+
+  .landing__dots {
+    top: 14%;
+    left: 4%;
+    width: 80px;
+    height: 64px;
+    background-size: 13px 13px;
+    opacity: 0.4;
+  }
+
+  .landing__trail {
+    right: -44px;
+    bottom: -18px;
+    width: 290px;
+    opacity: 0.55;
+  }
+
+  .landing__main {
+    padding: 16px 22px clamp(56px, 10vh, 88px);
+  }
+
+  .landing__emblem-wrap {
+    width: 128px;
+    height: 128px;
+    margin-bottom: 22px;
+  }
+
+  .landing__emblem-halo {
+    width: 168px;
+    height: 168px;
+  }
+
+  .landing__emblem {
+    width: 76px;
+    height: 76px;
+    border-radius: 24px;
+  }
+
+  .landing__emblem svg {
+    width: 36px;
+    height: 36px;
+  }
+
+  .landing__title {
+    margin-top: 18px;
+    font-size: clamp(2.95rem, 14.2vw, 4.6rem);
+    letter-spacing: -0.055em;
+  }
+
+  .landing__sub {
+    margin-top: 20px;
+    font-size: 1rem;
+    line-height: 1.65;
+  }
+
+  .landing__cta {
+    gap: 16px;
+    margin-top: 30px;
+  }
+
+  .join-button {
+    min-width: min(300px, calc(100vw - 44px));
+    height: 62px;
+    font-size: 1.04rem;
+  }
+}
+
+@media (max-width: 380px) {
+  .landing__main {
+    padding-right: 18px;
+    padding-left: 18px;
+  }
+
+  .landing__title {
+    font-size: 2.8rem;
+  }
+
+  .landing__sub {
+    font-size: 0.95rem;
+  }
+}
+
+/* Short landscape viewports */
+@media (max-height: 680px) and (min-width: 721px) {
+  .landing__main {
+    padding-top: 12px;
+    padding-bottom: 48px;
+  }
+
+  .landing__emblem-wrap {
+    width: 124px;
+    height: 124px;
+    margin-bottom: 16px;
+  }
+
+  .landing__emblem {
+    width: 72px;
+    height: 72px;
+    border-radius: 24px;
+  }
+
+  .landing__emblem svg {
+    width: 34px;
+    height: 34px;
+  }
+
+  .landing__title {
+    margin-top: 14px;
+    font-size: clamp(3rem, 6.4vw, 5rem);
+  }
+
+  .landing__sub {
+    margin-top: 14px;
+  }
+
+  .landing__cta {
+    gap: 13px;
+    margin-top: 22px;
+  }
+
+  .join-button {
+    height: 58px;
+  }
+}
