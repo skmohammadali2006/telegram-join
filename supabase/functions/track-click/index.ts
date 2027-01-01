@@ -80,9 +80,14 @@ export async function handleTrackClick(
     target: IdentityTarget,
     privateChatId: string | null = null,
   ): Promise<{ title: string | null; description: string | null; photoUrl: string | null }> => {
-    if (!privateChatId && cached?.channel_meta_url === url) {
+    const hasCachedIdentity = Boolean(
+      cached?.channel_title || cached?.channel_description || cached?.channel_photo_url,
+    );
+    if (cached?.channel_meta_url === url && hasCachedIdentity) {
       const age = cached.channel_meta_at ? Date.now() - Date.parse(cached.channel_meta_at) : Number.POSITIVE_INFINITY;
       if (Number.isFinite(age) && age >= 0 && age < 24 * 60 * 60 * 1000) {
+        // Serve saved metadata immediately for both public and private links.
+        // Only call Telegram's live API when the cache is missing or stale.
         return {
           title: cached.channel_title,
           description: cached.channel_description,
