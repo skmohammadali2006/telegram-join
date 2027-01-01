@@ -183,7 +183,6 @@ export function AdminLogin({ onLogin, notice }: Props) {
 
           <div className="login__foot">
             <a href={landingHref}>Back to landing page</a>
-            <span>Private admin area</span>
           </div>
         </section>
       </main>
