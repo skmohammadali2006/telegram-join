@@ -94,7 +94,7 @@ export async function handleTrackClick(
     const fresh = await fetchTelegramChannelInfo(url, fetchImpl, {
       chatId: privateChatId,
       botToken: env.TELEGRAM_BOT_TOKEN?.trim() || null,
-      photoProxyBaseUrl: env.SUPABASE_URL ? `${env.SUPABASE_URL.replace(/\\/+$/, "")}/functions/v1/telegram-photo` : null,
+      photoProxyBaseUrl: env.SUPABASE_URL ? `${env.SUPABASE_URL}/functions/v1/telegram-photo` : null,
     });
     if (db) {
       const patch = {
