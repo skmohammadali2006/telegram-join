@@ -7,7 +7,7 @@ required; step 6 (Telegram joins) is optional and can be added later.
 **What you need**
 
 - A free [Supabase](https://supabase.com) account and one project
-- A [Vercel](https://vercel.com) or [Netlify](https://netlify.com) account (or any static host)
+- A GitHub account with Pages enabled (the included workflow deploys there), or a [Vercel](https://vercel.com) / [Netlify](https://netlify.com) account
 - Node.js 20+ and pnpm 9+ (only for local dev and the optional helper scripts)
 - The [Supabase CLI](https://supabase.com/docs/guides/cli) — or use `npx supabase ...` / the SQL Editor
 - Optional: a Telegram bot from [@BotFather](https://t.me/BotFather), for join counts
@@ -198,6 +198,32 @@ pnpm build
 pnpm preview
 ```
 
+Production builds default to the GitHub Pages base path `/telegram-join/`, so
+the local preview runs at <http://localhost:4173/telegram-join/> and the admin
+at <http://localhost:4173/telegram-join/admin>. To build for a domain root
+(Vercel, Netlify, or a custom domain), set `VITE_BASE=/` first. The build also
+writes `dist/404.html` as a copy of `index.html` for static-host deep links.
+
+### Deploy to GitHub Pages (included)
+
+`.github/workflows/deploy.yml` builds and publishes the site on every push to
+`main` (and on manual dispatch).
+
+1. In the GitHub repo, open **Settings → Pages** and set **Build and deployment
+   → Source** to **GitHub Actions**.
+2. Open **Settings → Secrets and variables → Actions → Variables** and add:
+   - `VITE_SUPABASE_URL`
+   - `VITE_SUPABASE_ANON_KEY`
+   - `VITE_TELEGRAM_URL` (recommended, e.g. `https://t.me/your_channel`)
+3. Push to `main` and watch the **Deploy to GitHub Pages** workflow finish.
+
+The workflow sets `VITE_BASE` from the repository name, producing
+`https://<user>.github.io/<repo>/` with the admin at
+`https://<user>.github.io/<repo>/admin`. To use a custom domain at the root,
+set a repository variable `VITE_BASE` to `/` and configure the domain in
+**Settings → Pages**. When locking down `ALLOWED_ORIGINS`, use the browser
+origin only, for example `https://<user>.github.io`.
+
 ### Deploy to Vercel
 
 **Dashboard:** import the GitHub repo, then use:
@@ -205,7 +231,7 @@ pnpm preview
 - Framework preset: **Vite**
 - Build command: `pnpm build`
 - Output directory: `dist`
-- Environment variables: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_TELEGRAM_URL`
+- Environment variables: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_TELEGRAM_URL`, and `VITE_BASE=/`
 
 `vercel.json` supplies the SPA rewrite so `/admin` works on refresh, plus basic
 security headers and long-lived asset caching.
@@ -220,7 +246,8 @@ pnpm dlx vercel --prod
 
 **Dashboard:** import the repo; `netlify.toml` already sets the build command
 (`pnpm build`), publish directory (`dist`), SPA redirect, and headers. Add the
-three `VITE_*` environment variables under **Site configuration → Environment
+`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_TELEGRAM_URL`, and
+`VITE_BASE=/` environment variables under **Site configuration → Environment
 variables**.
 
 **CLI:**
@@ -229,9 +256,9 @@ variables**.
 pnpm dlx netlify deploy --prod
 ```
 
-Any other static host works too: build with `pnpm build`, serve `dist/`, and
-rewrite unknown paths to `/index.html` (a `public/_redirects` file is included
-for Netlify-style hosts).
+Any other static host works too: build with `VITE_BASE=/ pnpm build`, serve
+`dist/`, and rewrite unknown paths to `/index.html` (a `public/_redirects` file
+is included for Netlify-style hosts, and `404.html` covers GitHub Pages).
 
 ### Lock down CORS (recommended after the first deploy)
 
@@ -240,7 +267,8 @@ can call the functions from a browser:
 
 ```bash
 # in supabase/.env.production
-ALLOWED_ORIGINS=https://your-site.vercel.app,http://localhost:5173
+# GitHub Pages uses the origin only, without the /telegram-join/ path.
+ALLOWED_ORIGINS=https://<user>.github.io,http://localhost:5173,http://localhost:4173
 ```
 
 ```bash
@@ -390,7 +418,8 @@ Any other host is rejected. To change the link without the dashboard, update
 | --- | --- | --- |
 | Landing button opens `t.me/your_channel` | Still using the placeholder | Save a real link in `/admin → Telegram link` (or set `TELEGRAM_INVITE_URL`) |
 | Clicks are not counted | Functions or migration not deployed, or frontend env vars missing/wrong | Apply the migration, run `supabase functions deploy`, check the curl from step 3 returns `"tracked": true`, and make sure the site was rebuilt with the right `VITE_*` vars |
-| `/admin` says “isn't connected to Supabase yet” | `VITE_*` vars missing at build time | Set them in your host's env settings and redeploy; Vite bakes them in at build time |
+| `/admin` says “isn't connected to Supabase yet” | `VITE_*` vars missing at build time | Set them in your host's env settings (repository variables on GitHub) and redeploy; Vite bakes them in at build time |
+| Page is blank or unstyled on GitHub Pages | Site was built with the wrong `VITE_BASE` for its URL | Leave the workflow default (`/<repo>/`) for project pages, or set `VITE_BASE` to `/` for a custom domain root, then rebuild |
 | `/admin` says “Admin access is not configured yet” | `ADMIN_PASSWORD` or `ADMIN_SESSION_SECRET` missing, or secret shorter than 32 characters | Set both in Supabase secrets, redeploy, sign in again |
 | “Couldn't reach the server” on login | Functions not deployed, or `ALLOWED_ORIGINS` does not include this site | Deploy functions; add the site's origin to `ALLOWED_ORIGINS` |
 | “The admin function isn't deployed yet” (404) | `admin` function missing | `supabase functions deploy` |

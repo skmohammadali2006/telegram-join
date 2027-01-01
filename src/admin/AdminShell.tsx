@@ -8,6 +8,7 @@ import {
   LogOutIcon,
   SettingsIcon,
 } from "../components/Icons";
+import { landingHref } from "../lib/paths";
 import type { LiveStatus } from "../lib/realtime";
 
 export type SectionId = "overview" | "clicks" | "activity" | "settings";
@@ -31,15 +32,15 @@ function Sidebar({ active, onNavigate, live, onLogout }: Omit<ShellProps, "child
   return (
     <aside className="sidebar">
       <div className="sidebar__brand">
-        <BrandMark size={38} />
+        <BrandMark size={36} />
         <div className="sidebar__brand-text">
           <span className="sidebar__name">Telegram Join</span>
-          <span className="sidebar__tag">Admin</span>
+          <span className="sidebar__role">Admin</span>
         </div>
       </div>
 
       <nav className="sidebar__nav" aria-label="Dashboard sections">
-        <p className="sidebar__label">Workspace</p>
+        <p className="sidebar__group">Workspace</p>
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = active === item.id;
@@ -79,7 +80,7 @@ function Sidebar({ active, onNavigate, live, onLogout }: Omit<ShellProps, "child
           </div>
         </div>
 
-        <a className="sidebar__utility" href="/" target="_blank" rel="noreferrer">
+        <a className="sidebar__utility" href={landingHref} target="_blank" rel="noreferrer">
           <ExternalLinkIcon size={17} />
           <span>View landing page</span>
         </a>
@@ -98,10 +99,10 @@ function MobileBar({ onLogout }: { onLogout: () => void }) {
       <div className="mobilebar__brand">
         <BrandMark size={28} />
         <span>Telegram Join</span>
-        <em>Admin</em>
+        <span className="mobilebar__role">Admin</span>
       </div>
       <div className="mobilebar__actions">
-        <a href="/" target="_blank" rel="noreferrer" aria-label="View landing page">
+        <a href={landingHref} target="_blank" rel="noreferrer" aria-label="View landing page">
           <ExternalLinkIcon size={19} />
         </a>
         <button type="button" onClick={onLogout} aria-label="Sign out">

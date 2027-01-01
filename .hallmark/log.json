@@ -1,0 +1,24 @@
+[
+ {
+  "mode": "redesign",
+  "depth": "full",
+  "scope": "page",
+  "shape": "card on desk",
+  "theme": "coral",
+  "axes": "paper/grotesk-sans/blue",
+  "hero": "card on desk",
+  "nav": "wordmark only",
+  "footer": "none on landing",
+  "imagery": "none",
+  "photos": [],
+  "entry": "telegram-join landing",
+  "fingerprint": "single cotton invitation card on warm felt desk",
+  "sections": [
+   "hero card"
+  ],
+  "signature": "cotton invitation card on felt desk",
+  "waived": [],
+  "prompt": "Remove all AI slop and fix everything properly",
+  "date": "2027-01-01"
+ }
+]

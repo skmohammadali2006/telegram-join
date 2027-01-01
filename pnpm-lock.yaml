@@ -175,12 +175,9 @@ importers:
 
   .:
     dependencies:
-      '@fontsource-variable/manrope':
-        specifier: ^6.0.0
-        version: 6.0.0
-      '@fontsource/instrument-serif':
-        specifier: ^6.0.1
-        version: 6.0.1
+      '@fontsource-variable/geist-mono':
+        specifier: ^6.0.2
+        version: 6.0.2
       '@supabase/supabase-js':
         specifier: ^2.121.0
         version: 2.121.0
@@ -457,11 +454,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@fontsource-variable/manrope@6.0.0':
-    resolution: {integrity: sha512-O4giCPekPifcPoOHtKctNVySRelMBhV90JWQr5hWvU/nwRndJ2vl18owMAxeGh4mn2FY2L4+nEyBKLt2wxm9nQ==}
-
-  '@fontsource/instrument-serif@6.0.1':
-    resolution: {integrity: sha512-cOXtS8K2nRXzTGoC5HCwDumAmkHs5jNpnuTx438hl/kAT02CV9JEc4TOq2iw20uMM/Td6SY8QbCjSbzbvSB0Rw==}
+  '@fontsource-variable/geist-mono@6.0.2':
+    resolution: {integrity: sha512-RP9ishAvx0A6oybL9Xw+r/BmeQH7uxGfstap9KNO9UkXc4Ces+yRRoO8vW+GgFl3juKSOE0rqUGarwi07ymJPw==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -1077,9 +1071,7 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@fontsource-variable/manrope@6.0.0': {}
-
-  '@fontsource/instrument-serif@6.0.1': {}
+  '@fontsource-variable/geist-mono@6.0.2': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

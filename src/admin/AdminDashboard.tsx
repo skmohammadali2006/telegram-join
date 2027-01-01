@@ -425,7 +425,7 @@ function DashboardContent({
             title={
               live === "live"
                 ? "Connected to Supabase Realtime"
-                : "Realtime unavailable — counts refresh every 20 seconds"
+                : "Realtime unavailable. Counts refresh every 20 seconds"
             }
           >
             <span className="live-pill__dot" aria-hidden="true" />
@@ -446,23 +446,22 @@ function DashboardContent({
 
       <section className="kpi-grid" aria-label="Key metrics">
         <article className="kpi kpi--hero">
-          <span className="kpi__glow" aria-hidden="true" />
           <div className="kpi__top">
-            <span className="kpi__label">Total clicks</span>
+            <span className="kpi__name">Total clicks</span>
             <span className="kpi__icon">
               <CursorClickIcon size={19} />
             </span>
           </div>
           <p className="kpi__value">{formatNumber(total_clicks)}</p>
           <div className="kpi__foot">
-            <span className="kpi__chip kpi__chip--hero">+{formatNumber(todayClicks)} today</span>
+            <span className="kpi__today">+{formatNumber(todayClicks)} today</span>
             <span className="kpi__hint">+{formatNumber(weekClicks)} in the last 7 days</span>
           </div>
         </article>
 
         <article className="kpi">
           <div className="kpi__top">
-            <span className="kpi__label">Telegram joins</span>
+            <span className="kpi__name">Telegram joins</span>
             <span className="kpi__icon kpi__icon--blue">
               <PlaneIcon size={18} />
             </span>
@@ -470,7 +469,7 @@ function DashboardContent({
           <p className="kpi__value">
             {total_joins === null ? (
               <span className="kpi__value-empty" aria-label="Not synced yet">
-                —
+                Not synced
               </span>
             ) : (
               formatNumber(total_joins)
@@ -481,7 +480,7 @@ function DashboardContent({
               <span className="kpi__hint">Connect a Telegram bot in Settings to sync members.</span>
             ) : (
               <>
-                <span className="kpi__chip">
+                <span className="kpi__sync">
                   {joins_updated_at ? `Synced ${formatRelativeTime(joins_updated_at)}` : "Not synced yet"}
                 </span>
                 <span className="kpi__hint">Current chat members</span>
@@ -492,14 +491,14 @@ function DashboardContent({
 
         <article className="kpi">
           <div className="kpi__top">
-            <span className="kpi__label">Join rate</span>
+            <span className="kpi__name">Join rate</span>
             <span className="kpi__icon kpi__icon--soft">
               <TrendUpIcon size={18} />
             </span>
           </div>
           <p className="kpi__value">{rateLabel}</p>
           <div className="kpi__meter" aria-hidden="true">
-            <span style={{ width: `${ratePercent}%` }} />
+            <span style={{ transform: `scaleX(${ratePercent / 100})` }} />
           </div>
           <div className="kpi__foot">
             <span className="kpi__hint">
@@ -516,14 +515,14 @@ function DashboardContent({
       <section className="panel chart-panel" id="clicks" aria-labelledby="clicks-title">
         <div className="panel__head">
           <div>
-            <p className="panel__eyebrow">Analytics</p>
+            <p className="panel__caption">Analytics</p>
             <h2 id="clicks-title">Clicks over time</h2>
           </div>
           <div className="chart-panel__meta">
-            <span className="chip chip--soft">
+            <span className="count-pill">
               {formatNumber(periodClicks)} {periodClicks === 1 ? "click" : "clicks"}
             </span>
-            <span className="panel__muted">Last 14 days · UTC</span>
+            <span className="panel__muted">Last 14 days (UTC)</span>
           </div>
         </div>
         <ClickChart daily={overview.daily} />
@@ -533,7 +532,7 @@ function DashboardContent({
         <section className="panel activity-panel" id="activity" aria-labelledby="activity-title">
           <div className="panel__head">
             <div>
-              <p className="panel__eyebrow">Live feed</p>
+              <p className="panel__caption">Live feed</p>
               <h2 id="activity-title">Recent activity</h2>
             </div>
             <span className="panel__muted">Last 8 clicks</span>
@@ -568,13 +567,13 @@ function DashboardContent({
                         <span className="time-cell__exact">{formatClock(event.created_at)}</span>
                       </td>
                       <td>
-                        <span className="device-tag">{event.device}</span>
+                        <span className="device-name">{event.device}</span>
                       </td>
                       <td>
                         {event.country ? (
-                          <span className="country-tag">{event.country}</span>
+                          <span className="country-name">{event.country}</span>
                         ) : (
-                          <span className="muted">—</span>
+                          <span className="muted">Unknown</span>
                         )}
                       </td>
                       <td className="referrer-cell" title={event.referrer ?? "Direct visit"}>
@@ -592,7 +591,7 @@ function DashboardContent({
           <section className="panel destination-panel" aria-labelledby="destination-title">
             <div className="panel__head">
               <div>
-                <p className="panel__eyebrow">Destination</p>
+                <p className="panel__caption">Destination</p>
                 <h2 id="destination-title">Telegram link</h2>
               </div>
               <span className="icon-tile">
@@ -600,7 +599,7 @@ function DashboardContent({
               </span>
             </div>
             <p className="panel__text">
-              Where the Join button sends visitors. Changes go live immediately — no redeploy.
+              Where the Join button sends visitors. Changes go live immediately, with no redeploy.
             </p>
 
             {overview.telegram.is_placeholder ? (
@@ -613,7 +612,7 @@ function DashboardContent({
             <div className="current-link">
               <div className="current-link__head">
                 <span>Live link</span>
-                <span className="source-tag">
+                <span className="source-note">
                   {overview.telegram.source === "dashboard"
                     ? "Saved here"
                     : overview.telegram.source === "environment"
@@ -693,11 +692,11 @@ function DashboardContent({
           <section className="panel sync-panel" aria-labelledby="sync-title">
             <div className="panel__head">
               <div>
-                <p className="panel__eyebrow">Telegram Bot API</p>
+                <p className="panel__caption">Telegram Bot API</p>
                 <h2 id="sync-title">Join sync</h2>
               </div>
-              <span className={`sync-badge${overview.bot.connected ? " is-on" : ""}`}>
-                <span className="sync-badge__dot" aria-hidden="true" />
+              <span className={`sync-state${overview.bot.connected ? " is-on" : ""}`}>
+                <span className="sync-state__dot" aria-hidden="true" />
                 {overview.bot.connected ? "Connected" : "Not connected"}
               </span>
             </div>

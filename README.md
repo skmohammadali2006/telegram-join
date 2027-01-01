@@ -1,8 +1,8 @@
 # Telegram Join
 
-A minimal landing page that does one thing — send visitors to your Telegram —
-plus a password-protected admin dashboard that counts every click and tracks
-your chat's member count.
+A minimal landing page that does one thing: send visitors to your Telegram.
+It ships with a password-protected admin dashboard that counts every click and
+tracks your chat's member count, and it deploys to GitHub Pages out of the box.
 
 ```
   Landing (/)                      Admin (/admin)                  Supabase
@@ -18,8 +18,10 @@ your chat's member count.
 
 ## Highlights
 
-- **One CTA, nothing else.** The landing page has no navigation, no footer
-  links, no forms — just the Telegram button in Telegram blue `#2AABEE`.
+- **One CTA, nothing else.** The landing page is a single cotton invitation
+  card on a warm felt desk, with no navigation, no footer links, no forms and
+  just the Telegram button in Telegram blue `#2AABEE`. General Sans is
+  self-hosted and Geist Mono covers figures and code.
 - **Click tracking that never blocks the redirect.** The button asks the
   `track-click` function for the live destination, waits at most ~0.9 s, then
   sends the visitor on their way. If the backend is down, it falls back to the
@@ -41,8 +43,8 @@ your chat's member count.
 ## Stack
 
 React 19 · Vite 7 · TypeScript 5.9 · handcrafted CSS · Supabase Postgres, Edge
-Functions (Deno) and Realtime · Telegram Bot API (optional). No UI framework,
-no router, no analytics SDK.
+Functions (Deno) and Realtime · Telegram Bot API (optional) · GitHub Pages.
+No UI framework, no router, no analytics SDK.
 
 ## Quick start
 
@@ -57,17 +59,18 @@ pnpm dev
 
 The landing page works even before Supabase is configured, using
 `VITE_TELEGRAM_URL`. To make clicks count and `/admin` sign in, follow the
-**[setup and deployment guide](docs/SETUP.md)** — it walks through creating the
+**[setup and deployment guide](docs/SETUP.md)**: it walks through creating the
 Supabase project, applying the migration, deploying the three Edge Functions,
-setting secrets, connecting a Telegram bot, and deploying to Vercel or Netlify.
+setting secrets, connecting a Telegram bot, and deploying to GitHub Pages
+(Vercel and Netlify are also supported).
 
 ## Scripts
 
 | Command | What it does |
 | --- | --- |
 | `pnpm dev` | Start the Vite dev server on `0.0.0.0` |
-| `pnpm build` | Type-check, then build the production bundle to `dist/` |
-| `pnpm preview` | Serve the production build locally |
+| `pnpm build` | Type-check, build the production bundle to `dist/`, and copy `index.html` to `404.html` for GitHub Pages |
+| `pnpm preview` | Serve the production build locally at `/telegram-join/` |
 | `pnpm typecheck` | Run `tsc --noEmit` |
 | `pnpm test` | Unit and function tests (Node's built-in test runner, no extra deps) |
 | `pnpm test:db` | Apply the migrations to an in-process Postgres (PGlite) and verify RLS, RPCs, rate limiting and analytics |
@@ -89,14 +92,16 @@ setting secrets, connecting a Telegram bot, and deploying to Vercel or Netlify.
 │   │   └── ClickChart.tsx       # Accessible 14-day bar chart
 │   ├── lib/
 │   │   ├── config.ts            # VITE_* config + fallback URL
+│   │   ├── paths.ts             # Base-aware landing links
 │   │   ├── track.ts             # Timed, non-blocking click request
 │   │   ├── adminApi.ts          # Typed calls to the admin function
 │   │   ├── realtime.ts          # Supabase Realtime subscription to stats
 │   │   ├── telegram.ts          # Client-side URL guard + placeholder
 │   │   └── format.ts            # Number/date/rate formatting
+│   ├── assets/fonts/            # Self-hosted General Sans woff2 files
 │   ├── components/              # Brand mark, plane icon, icon set
 │   ├── styles/                  # base, landing, login, admin
-│   ├── App.tsx                  # "/" → landing, "/admin" → admin
+│   ├── App.tsx                  # base URL → landing, .../admin → admin
 │   └── main.tsx
 ├── supabase/
 │   ├── migrations/
@@ -109,13 +114,15 @@ setting secrets, connecting a Telegram bot, and deploying to Vercel or Netlify.
 │   ├── config.toml              # verify_jwt = false for all three functions
 │   └── .env.example             # Server secret template
 ├── scripts/
+│   ├── postbuild.mjs            # Copies dist/index.html → dist/404.html for Pages
 │   ├── set-webhook.mjs          # Register / inspect / remove the Telegram webhook
 │   └── test-db.mjs              # PGlite migration + security tests
 ├── tests/
 │   ├── edge-helpers.test.ts     # Auth tokens, URL rules, CORS, formatting
 │   └── functions.test.ts        # All three functions against an in-memory backend
 ├── docs/SETUP.md                # Step-by-step setup and deployment guide
-├── public/                      # favicon, robots.txt, _redirects
+├── public/                      # favicon, robots.txt, _redirects, .nojekyll
+├── .github/workflows/deploy.yml # Build and deploy to GitHub Pages
 ├── vercel.json / netlify.toml   # SPA rewrites, security headers, asset caching
 └── .env.example                 # Public frontend env template
 ```
@@ -197,6 +204,7 @@ More detail on secrets, CORS, rate limits, and operational notes is in
 | `VITE_SUPABASE_URL` | For full functionality | `https://<project-ref>.supabase.co` |
 | `VITE_SUPABASE_ANON_KEY` | For full functionality | Supabase anon or publishable key |
 | `VITE_TELEGRAM_URL` | Recommended | Fallback destination, e.g. `https://t.me/your_channel` |
+| `VITE_BASE` | Optional | Build base path. Local dev uses `/`; builds default to `/telegram-join/`. Set `/` for a custom domain at the root, or `/<repo>/` for another repo name. |
 
 **Edge Functions** (`supabase secrets set --env-file supabase/.env.production`):
 
@@ -216,9 +224,31 @@ provided automatically by the Supabase Edge Function runtime.
 
 ## Deployment
 
-The repo ships ready for Vercel (`vercel.json`) and Netlify (`netlify.toml`):
-both rewrite unknown paths such as `/admin` to `/index.html`, add basic security
-headers, and cache hashed assets immutably. See
+### GitHub Pages
+
+1. Push the repo to GitHub and open **Settings → Pages**; set **Build and
+   deployment → Source** to **GitHub Actions**.
+2. Add repository **variables** under **Settings → Secrets and variables →
+   Actions → Variables**: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and
+   `VITE_TELEGRAM_URL`. They are baked into the browser bundle at build time,
+   so never add server secrets here.
+3. Push to `main` (or run the **Deploy to GitHub Pages** workflow manually).
+   `.github/workflows/deploy.yml` builds with pnpm, copies `dist/index.html` to
+   `dist/404.html` for deep-link fallback, and publishes `dist/`.
+
+The site lands at `https://<user>.github.io/telegram-join/` and the dashboard
+at `https://<user>.github.io/telegram-join/admin`. The workflow derives the
+base path from the repository name; set a repository variable `VITE_BASE` to
+`/` if you attach a custom domain at the root. For local checks, `pnpm build &&
+pnpm preview` serves the production bundle at
+<http://localhost:4173/telegram-join/>.
+
+### Vercel and Netlify
+
+The repo also ships ready for Vercel (`vercel.json`) and Netlify
+(`netlify.toml`): both rewrite unknown paths such as `/admin` to `/index.html`,
+add basic security headers, and cache hashed assets immutably. Build with
+`VITE_BASE=/` (the workflow does this for GitHub Pages only). See
 [Deploy the frontend](docs/SETUP.md#5-run-the-frontend-locally-and-deploy-it)
 for the exact settings.
 

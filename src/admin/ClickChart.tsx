@@ -56,7 +56,7 @@ export function ClickChart({ daily }: { daily: DailyClicks[] }) {
                 }`}
               >
                 <div className="chart__bar-area">
-                  <div className="chart__bar" style={{ height: `${height}%` }} title={title}>
+                  <div className="chart__bar" style={{ "--bar": height / 100 } as CSSProperties} title={title}>
                     <span className="chart__tooltip">{formatNumber(item.clicks)}</span>
                   </div>
                 </div>

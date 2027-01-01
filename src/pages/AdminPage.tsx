@@ -34,7 +34,7 @@ export function AdminPage() {
 
   useEffect(() => {
     const previousTitle = document.title;
-    document.title = "Admin · Telegram Join";
+    document.title = "Admin | Telegram Join";
     const meta = document.createElement("meta");
     meta.name = "robots";
     meta.content = "noindex, nofollow";

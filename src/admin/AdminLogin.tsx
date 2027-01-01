@@ -1,7 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { BrandMark } from "../components/Brand";
 import {
-  ActivityIcon,
   ArrowRightIcon,
   CursorClickIcon,
   EyeIcon,
@@ -11,6 +10,7 @@ import {
   UsersIcon,
 } from "../components/Icons";
 import { ApiError, loginAdmin } from "../lib/adminApi";
+import { landingHref } from "../lib/paths";
 
 type Props = {
   onLogin: (token: string, expiresAt: number) => void;
@@ -57,27 +57,15 @@ export function AdminLogin({ onLogin, notice }: Props) {
 
   return (
     <div className="login">
-      <div className="login__backdrop" aria-hidden="true">
-        <span className="login__grid" />
-        <span className="login__orb login__orb--one" />
-        <span className="login__orb login__orb--two" />
-      </div>
-
       <main className="login__shell">
         <aside className="login__story">
-          <div className="login__story-glow" aria-hidden="true" />
-          <div className="login__story-top">
-            <BrandMark size={38} />
+          <div className="login__brand">
+            <BrandMark size={36} />
             <span>Telegram Join</span>
           </div>
 
           <div className="login__story-copy">
-            <p className="login__kicker">Admin dashboard</p>
-            <p className="login__story-title">
-              Every tap,
-              <br />
-              <em>counted.</em>
-            </p>
+            <p className="login__statement">Every tap, counted.</p>
             <p className="login__story-text">
               Watch clicks and Telegram joins come in, and update your invite link without
               touching code.
@@ -104,17 +92,15 @@ export function AdminLogin({ onLogin, notice }: Props) {
               Password protected
             </li>
           </ul>
-
-          <ActivityIcon className="login__story-mark" size={210} />
         </aside>
 
         <section className="login__panel" aria-labelledby="login-title">
           <div className="login__mobile-brand">
-            <BrandMark size={32} />
+            <BrandMark size={30} />
             <span>Telegram Join</span>
           </div>
 
-          <p className="login__eyebrow">Admin access</p>
+          <p className="login__preface">Admin access</p>
           <h1 id="login-title" className="login__title">
             Welcome back.
           </h1>
@@ -168,7 +154,12 @@ export function AdminLogin({ onLogin, notice }: Props) {
               </p>
             ) : null}
 
-            <button className="btn-primary login__submit" type="submit" disabled={submitting} aria-busy={submitting}>
+            <button
+              className="btn-primary login__submit"
+              type="submit"
+              disabled={submitting}
+              aria-busy={submitting}
+            >
               {submitting ? (
                 <>
                   <span className="spinner spinner--small" aria-hidden="true" />
@@ -184,7 +175,7 @@ export function AdminLogin({ onLogin, notice }: Props) {
           </form>
 
           <div className="login__foot">
-            <a href="/">← Back to landing page</a>
+            <a href={landingHref}>Back to landing page</a>
             <span>Private admin area</span>
           </div>
         </section>
