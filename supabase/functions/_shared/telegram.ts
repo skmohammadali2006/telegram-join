@@ -117,7 +117,7 @@ function safeTelegramPhotoUrl(raw: string | null): string | null {
     const url = new URL(raw);
     if (url.protocol !== "https:") return null;
     const host = url.hostname.toLowerCase();
-    if (host !== "cdn1.telesco.pe" && host !== "cdn2.telesco.pe" && host !== "cdn4.telesco.pe") return null;
+    if (!/^cdn[0-9]+\.telesco\.pe$/.test(host)) return null;
     return url.href;
   } catch {
     return null;

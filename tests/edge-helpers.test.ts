@@ -132,13 +132,13 @@ test("fetchTelegramChannelInfo reads the public title, description and safe avat
   </head><body>
     <div class="tgme_page_title"><span>My Channel</span></div>
     <div class="tgme_page_description" dir="auto">Daily updates &amp; guides<br>Join the chat.</div>
-    <img class="tgme_page_photo_image" src="https://cdn1.telesco.pe/file/avatar.jpg">
+    <img class="tgme_page_photo_image" src="https://cdn5.telesco.pe/file/avatar.jpg">
   </body></html>`;
   const okFetch = (async () => new Response(page)) as unknown as typeof fetch;
   assert.deepEqual(await fetchTelegramChannelInfo("https://t.me/mychannel", okFetch), {
     title: "My Channel",
     description: "Daily updates & guides Join the chat.",
-    photoUrl: "https://cdn1.telesco.pe/file/avatar.jpg",
+    photoUrl: "https://cdn5.telesco.pe/file/avatar.jpg",
   });
 
   const genericPage = `<!doctype html><html><head>

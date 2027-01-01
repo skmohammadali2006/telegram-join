@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { BrandMark } from "../components/Brand";
 import { ExternalLinkIcon, LogOutIcon } from "../components/Icons";
 import type { AdminRole } from "../lib/adminApi";
@@ -36,37 +36,13 @@ export function AdminShell({
   onLogout,
   children,
 }: ShellProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const navRef = useRef<HTMLDivElement>(null);
   const navItems = NAV_ITEMS.filter((item) => !item.superOnly || role === "super_admin");
-  const currentLabel = navItems.find((item) => item.id === active)?.label ?? "Overview";
-
-  useEffect(() => {
-    setMenuOpen(false);
-  }, [active]);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenuOpen(false);
-    };
-    const handlePointer = (event: PointerEvent) => {
-      if (navRef.current && !navRef.current.contains(event.target as Node)) setMenuOpen(false);
-    };
-    document.addEventListener("keydown", handleKey);
-    document.addEventListener("pointerdown", handlePointer);
-    return () => {
-      document.removeEventListener("keydown", handleKey);
-      document.removeEventListener("pointerdown", handlePointer);
-    };
-  }, [menuOpen]);
 
   const handleNavClick = (event: MouseEvent<HTMLAnchorElement>, section: SectionId) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
       return;
     }
     event.preventDefault();
-    setMenuOpen(false);
     onNavigate(section);
   };
 
@@ -124,24 +100,9 @@ export function AdminShell({
           </div>
         </div>
 
-        <div className="admin-nav" ref={navRef}>
+        <div className="admin-nav">
           <div className="admin-nav__inner">
-            <button
-              type="button"
-              className="admin-nav__toggle"
-              aria-expanded={menuOpen}
-              aria-controls="admin-nav-links"
-              onClick={() => setMenuOpen((open) => !open)}
-            >
-              <span className="admin-nav__toggle-label">Sections</span>
-              <span className="admin-nav__current">{currentLabel}</span>
-            </button>
-
-            <nav
-              id="admin-nav-links"
-              className={`admin-nav__links${menuOpen ? " is-open" : ""}`}
-              aria-label="Dashboard sections"
-            >
+            <nav id="admin-nav-links" className="admin-nav__links" aria-label="Dashboard sections">
               {navItems.map((item) => {
                 const isActive = active === item.id;
                 return (
