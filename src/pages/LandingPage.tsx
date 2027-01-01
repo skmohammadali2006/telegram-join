@@ -18,6 +18,7 @@ function readAdminSlug(): string | null {
 export function LandingPage() {
   const [opening, setOpening] = useState(false);
   const [channelTitle, setChannelTitle] = useState<string | null>(null);
+  const [channelDescription, setChannelDescription] = useState<string | null>(null);
   const [channelPhotoUrl, setChannelPhotoUrl] = useState<string | null>(null);
   const openingRef = useRef(false);
   const adminSlugRef = useRef<string | null>(readAdminSlug());
@@ -27,6 +28,7 @@ export function LandingPage() {
     void requestTelegramPreview(adminSlugRef.current).then((preview) => {
       if (!active || !preview) return;
       setChannelTitle(preview.title);
+      setChannelDescription(preview.description);
       setChannelPhotoUrl(preview.photoUrl);
     });
     return () => {
@@ -92,10 +94,13 @@ export function LandingPage() {
                 <PlaneIcon size={28} />
               </span>
             )}
-            <div>
+            <div className="landing__intro">
               <h1 id="landing-title" className="landing__title">
                 {channelTitle ? `Join ${channelTitle}` : "Join us on Telegram."}
               </h1>
+              {channelDescription ? (
+                <p className="landing__description">{channelDescription}</p>
+              ) : null}
             </div>
           </div>
 

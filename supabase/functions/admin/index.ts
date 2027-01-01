@@ -301,6 +301,7 @@ async function channelMetaPatch(url: string, fetchImpl: FetchLike): Promise<Reco
   const info = await fetchTelegramChannelInfo(url, fetchImpl);
   return {
     channel_title: info.title,
+    channel_description: info.description,
     channel_photo_url: info.photoUrl,
     channel_meta_url: url,
     channel_meta_at: new Date().toISOString(),

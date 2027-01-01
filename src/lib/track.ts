@@ -19,6 +19,7 @@ export function normalizeAdminSlug(value: string | null | undefined): string | n
 export type TelegramPreview = {
   url: string;
   title: string | null;
+  description: string | null;
   photoUrl: string | null;
   tracked: boolean;
   clicks: number | null;
@@ -42,12 +43,23 @@ export async function requestTelegramPreview(adminSlug?: string | null): Promise
     if (!response.ok) return null;
     const data: unknown = await response.json().catch(() => null);
     if (!data || typeof data !== "object") return null;
-    const row = data as { url?: unknown; title?: unknown; photoUrl?: unknown; tracked?: unknown; clicks?: unknown };
+    const row = data as {
+      url?: unknown;
+      title?: unknown;
+      description?: unknown;
+      photoUrl?: unknown;
+      tracked?: unknown;
+      clicks?: unknown;
+    };
     const url = normalizeTelegramUrl(row.url);
     if (!url) return null;
     return {
       url,
       title: typeof row.title === "string" && row.title.trim() ? row.title.trim().slice(0, 120) : null,
+      description:
+        typeof row.description === "string" && row.description.trim()
+          ? row.description.trim().slice(0, 280)
+          : null,
       photoUrl: typeof row.photoUrl === "string" ? row.photoUrl : null,
       tracked: row.tracked === true,
       clicks: typeof row.clicks === "number" ? row.clicks : null,

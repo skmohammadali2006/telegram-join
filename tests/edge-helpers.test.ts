@@ -19,6 +19,7 @@ import {
 import {
   describeDevice,
   fetchTelegramBotUsername,
+  fetchTelegramChannelInfo,
   fetchTelegramMemberCount,
   isPlaceholderTelegramUrl,
   matchesTrackedChat,
@@ -122,6 +123,40 @@ test("matchesTrackedChat compares usernames case-insensitively and numeric ids e
   assert.equal(matchesTrackedChat("-100123", { id: -100123, username: "mychannel" }), true);
   assert.equal(matchesTrackedChat("-100123", { id: -100124 }), false);
   assert.equal(matchesTrackedChat("-100123", null), false);
+});
+
+test("fetchTelegramChannelInfo reads the public title, description and safe avatar", async () => {
+  const page = `<!doctype html><html><head>
+    <meta property="og:title" content="Fallback title">
+    <meta property="og:description" content="You can view and join @mychannel right away.">
+  </head><body>
+    <div class="tgme_page_title"><span>My Channel</span></div>
+    <div class="tgme_page_description" dir="auto">Daily updates &amp; guides<br>Join the chat.</div>
+    <img class="tgme_page_photo_image" src="https://cdn1.telesco.pe/file/avatar.jpg">
+  </body></html>`;
+  const okFetch = (async () => new Response(page)) as unknown as typeof fetch;
+  assert.deepEqual(await fetchTelegramChannelInfo("https://t.me/mychannel", okFetch), {
+    title: "My Channel",
+    description: "Daily updates & guides Join the chat.",
+    photoUrl: "https://cdn1.telesco.pe/file/avatar.jpg",
+  });
+
+  const genericPage = `<!doctype html><html><head>
+    <meta property="og:description" content="You can view and join @mychannel right away.">
+  </head><body><div class="tgme_page_title"><span>My Channel</span></div></body></html>`;
+  const genericFetch = (async () => new Response(genericPage)) as unknown as typeof fetch;
+  assert.deepEqual(await fetchTelegramChannelInfo("https://t.me/mychannel", genericFetch), {
+    title: "My Channel",
+    description: null,
+    photoUrl: null,
+  });
+
+  // Private invite links never fetch or scrape a public profile.
+  assert.deepEqual(await fetchTelegramChannelInfo("https://t.me/+privateHash", okFetch), {
+    title: null,
+    description: null,
+    photoUrl: null,
+  });
 });
 
 test("fetchTelegramMemberCount reads the Bot API result and never leaks the token", async () => {

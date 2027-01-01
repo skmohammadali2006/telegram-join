@@ -97,6 +97,7 @@ export function matchesTrackedChat(
 
 export type ChannelInfo = {
   title: string | null;
+  description: string | null;
   photoUrl: string | null;
 };
 
@@ -129,14 +130,16 @@ export async function fetchTelegramChannelInfo(
   fetchImpl: FetchLike = fetch,
 ): Promise<ChannelInfo> {
   const normalized = normalizeTelegramUrl(telegramUrl);
-  if (!normalized) return { title: null, photoUrl: null };
+  if (!normalized) return { title: null, description: null, photoUrl: null };
 
   const url = new URL(normalized);
   const username = url.pathname.replace(/^\/+/, "").split("/")[0] ?? "";
   if (!username || username.startsWith("+") || username === "joinchat" || username === "c" || username === "s") {
-    return { title: null, photoUrl: null };
+    return { title: null, description: null, photoUrl: null };
   }
-  if (!/^[A-Za-z][A-Za-z0-9_]{3,}$/i.test(username)) return { title: null, photoUrl: null };
+  if (!/^[A-Za-z][A-Za-z0-9_]{3,}$/i.test(username)) {
+    return { title: null, description: null, photoUrl: null };
+  }
 
   try {
     const response = await fetchImpl(`https://t.me/${encodeURIComponent(username)}`, {
@@ -144,13 +147,15 @@ export async function fetchTelegramChannelInfo(
       signal: AbortSignal.timeout(5000),
       redirect: "follow",
     });
-    if (!response.ok) return { title: null, photoUrl: null };
+    if (!response.ok) return { title: null, description: null, photoUrl: null };
     const html = await response.text();
 
-    const ogTitleMatch = /<meta\s[^>]*property=["']og:title["'][^>]*content=["']([^"']+)[''][^>]*>/i.exec(html);
+    const ogTitleMatch = /<meta\s[^>]*property=["']og:title["'][^>]*content=["']([^"']+)["'][^>]*>/i.exec(html);
     const titleMatch = /<div\s[^>]*class=["'][^"']*tgme_page_title[^"']*["'][^>]*>\s*<span[^>]*>(.*?)<\/span>/is.exec(html);
-    const ogImageMatch = /<meta\s[^>]*property=["']og:image["'][^>]*content=["']([^"']+)[''][^>]*>/i.exec(html);
-    const photoMatch = /<img\s[^>]*class=["'][^"']*tgme_page_photo_image[^"']*["'][^>]*src=["']([^"']+)[''][^>]*>/i.exec(html);
+    const ogImageMatch = /<meta\s[^>]*property=["']og:image["'][^>]*content=["']([^"']+)["'][^>]*>/i.exec(html);
+    const photoMatch = /<img\s[^>]*class=["'][^"']*tgme_page_photo_image[^"']*["'][^>]*src=["']([^"']+)["'][^>]*>/i.exec(html);
+    const descriptionMatch = /<div\s[^>]*class=["'][^"']*tgme_page_description[^"']*["'][^>]*>(.*?)<\/div>/is.exec(html);
+    const ogDescriptionMatch = /<meta\s[^>]*property=["']og:description["'][^>]*content=["']([^"']+)["'][^>]*>/i.exec(html);
 
     let title = ogTitleMatch?.[1] ? decodeHtmlEntities(ogTitleMatch[1].trim()) : null;
     if (titleMatch?.[1]) {
@@ -158,12 +163,29 @@ export async function fetchTelegramChannelInfo(
     }
     if (title && /^Telegram:\s*Contact\s*@/i.test(title)) title = null;
 
+    let description = descriptionMatch?.[1]
+      ? decodeHtmlEntities(
+          descriptionMatch[1]
+            .replace(/<br\s*\/?>/gi, " ")
+            .replace(/<[^>]+>/g, " ")
+            .replace(/\s+/g, " ")
+            .trim(),
+        )
+      : null;
+    if (!description && ogDescriptionMatch?.[1]) {
+      const ogDescription = decodeHtmlEntities(ogDescriptionMatch[1].trim());
+      if (!/^You can view and join @[A-Za-z0-9_]+ right away\.?$/i.test(ogDescription)) {
+        description = ogDescription;
+      }
+    }
+
     const photoRaw = photoMatch?.[1] ?? ogImageMatch?.[1] ?? null;
     const photoUrl = safeTelegramPhotoUrl(photoRaw);
     if (title) title = title.slice(0, 120);
-    return { title, photoUrl };
+    if (description) description = description.slice(0, 280).trim() || null;
+    return { title, description, photoUrl };
   } catch {
-    return { title: null, photoUrl: null };
+    return { title: null, description: null, photoUrl: null };
   }
 }
 

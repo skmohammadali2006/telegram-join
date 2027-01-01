@@ -1,5 +1,5 @@
 import { sha256Hex } from "../_shared/auth.ts";
-import { dbFromEnv, dbRpc, dbSelect } from "../_shared/db.ts";
+import { dbFromEnv, dbRpc, dbSelect, dbUpdate } from "../_shared/db.ts";
 import { isPaymentDue } from "../_shared/payments.ts";
 import {
   clientCountry,
@@ -27,6 +27,7 @@ type AdminRow = { id: string; is_active: boolean; paid_until: string | null };
 type SettingsRow = {
   telegram_url: string;
   channel_title: string | null;
+  channel_description: string | null;
   channel_photo_url: string | null;
   channel_meta_url: string | null;
   channel_meta_at: string | null;
@@ -34,10 +35,12 @@ type SettingsRow = {
 type AdminWorkspaceRow = {
   telegram_url: string;
   channel_title: string | null;
+  channel_description: string | null;
   channel_photo_url: string | null;
   channel_meta_url: string | null;
   channel_meta_at: string | null;
 };
+type IdentityTarget = { kind: "primary" } | { kind: "admin"; adminId: string };
 type ClickResultRow = { counted: boolean; click_total: number | string };
 
 /**
@@ -66,22 +69,49 @@ export async function handleTrackClick(
   const wantsAdmin = Boolean(rawAdmin);
   const preview = body.preview === true;
 
+  const db = dbFromEnv(env);
+
   const resolveIdentity = async (
     url: string,
-    cached: Pick<SettingsRow, "channel_title" | "channel_photo_url" | "channel_meta_url" | "channel_meta_at"> | null,
-  ): Promise<{ title: string | null; photoUrl: string | null }> => {
+    cached: Pick<
+      SettingsRow,
+      "channel_title" | "channel_description" | "channel_photo_url" | "channel_meta_url" | "channel_meta_at"
+    > | null,
+    target: IdentityTarget,
+  ): Promise<{ title: string | null; description: string | null; photoUrl: string | null }> => {
     if (cached?.channel_meta_url === url) {
       const age = cached.channel_meta_at ? Date.now() - Date.parse(cached.channel_meta_at) : Number.POSITIVE_INFINITY;
       if (Number.isFinite(age) && age >= 0 && age < 24 * 60 * 60 * 1000) {
-        return { title: cached.channel_title, photoUrl: cached.channel_photo_url };
+        return {
+          title: cached.channel_title,
+          description: cached.channel_description,
+          photoUrl: cached.channel_photo_url,
+        };
       }
     }
 
     const fresh = await fetchTelegramChannelInfo(url, fetchImpl);
-    return { title: fresh.title, photoUrl: fresh.photoUrl };
+    if (db) {
+      const patch = {
+        channel_title: fresh.title,
+        channel_description: fresh.description,
+        channel_photo_url: fresh.photoUrl,
+        channel_meta_url: url,
+        channel_meta_at: new Date().toISOString(),
+      };
+      try {
+        if (target.kind === "admin") {
+          await dbUpdate(db, "admin_workspaces", `admin_id=eq.${target.adminId}`, patch, fetchImpl);
+        } else {
+          await dbUpdate(db, "app_settings", "id=eq.1", patch, fetchImpl);
+        }
+      } catch (error) {
+        console.error("track-click failed to cache channel metadata", error instanceof Error ? error.message : "unknown");
+      }
+    }
+    return { title: fresh.title, description: fresh.description, photoUrl: fresh.photoUrl };
   };
 
-  const db = dbFromEnv(env);
   let tracked = false;
   let clicks: number | null = null;
 
@@ -127,7 +157,14 @@ export async function handleTrackClick(
   if (wantsAdmin) {
     const fallback = normalizeTelegramUrl(resolveEffectiveTelegramUrl(env.TELEGRAM_INVITE_URL, null).url) ?? "https://t.me/your_channel";
     if (!adminSlug || !db) {
-      return jsonResponse(request, env, { url: fallback, tracked: false, clicks: null, title: null, photoUrl: null });
+      return jsonResponse(request, env, {
+        url: fallback,
+        tracked: false,
+        clicks: null,
+        title: null,
+        description: null,
+        photoUrl: null,
+      });
     }
 
     let adminId: string | null = null;
@@ -146,7 +183,7 @@ export async function handleTrackClick(
         const workspaces = await dbSelect<AdminWorkspaceRow[]>(
           db,
           "admin_workspaces",
-          `admin_id=eq.${adminId}&select=telegram_url,channel_title,channel_photo_url,channel_meta_url,channel_meta_at&limit=1`,
+          `admin_id=eq.${adminId}&select=telegram_url,channel_title,channel_description,channel_photo_url,channel_meta_url,channel_meta_at&limit=1`,
           fetchImpl,
         );
         cached = workspaces[0] ?? null;
@@ -157,18 +194,40 @@ export async function handleTrackClick(
     }
 
     if (!adminId) {
-      return jsonResponse(request, env, { url: fallback, tracked: false, clicks: null, title: null, photoUrl: null });
+      return jsonResponse(request, env, {
+        url: fallback,
+        tracked: false,
+        clicks: null,
+        title: null,
+        description: null,
+        photoUrl: null,
+      });
     }
 
+    const target: IdentityTarget = { kind: "admin", adminId };
     const url = normalizeTelegramUrl(resolveEffectiveTelegramUrl(undefined, storedUrl).url) ?? fallback;
     if (preview) {
-      const identity = await resolveIdentity(url, cached);
-      return jsonResponse(request, env, { url, tracked: false, clicks: null, title: identity.title, photoUrl: identity.photoUrl });
+      const identity = await resolveIdentity(url, cached, target);
+      return jsonResponse(request, env, {
+        url,
+        tracked: false,
+        clicks: null,
+        title: identity.title,
+        description: identity.description,
+        photoUrl: identity.photoUrl,
+      });
     }
 
     const countedUrl = await recordClick("admin", adminId, storedUrl, undefined);
-    const identity = await resolveIdentity(countedUrl, cached);
-    return jsonResponse(request, env, { url: countedUrl, tracked, clicks, title: identity.title, photoUrl: identity.photoUrl });
+    const identity = await resolveIdentity(countedUrl, cached, target);
+    return jsonResponse(request, env, {
+      url: countedUrl,
+      tracked,
+      clicks,
+      title: identity.title,
+      description: identity.description,
+      photoUrl: identity.photoUrl,
+    });
   }
 
   let storedUrl: string | null = null;
@@ -178,7 +237,7 @@ export async function handleTrackClick(
       const rows = await dbSelect<SettingsRow[]>(
         db,
         "app_settings",
-        "id=eq.1&select=telegram_url,channel_title,channel_photo_url,channel_meta_url,channel_meta_at&limit=1",
+        "id=eq.1&select=telegram_url,channel_title,channel_description,channel_photo_url,channel_meta_url,channel_meta_at&limit=1",
         fetchImpl,
       );
       cached = rows[0] ?? null;
@@ -188,15 +247,30 @@ export async function handleTrackClick(
     }
   }
 
+  const target: IdentityTarget = { kind: "primary" };
   const url = normalizeTelegramUrl(resolveEffectiveTelegramUrl(env.TELEGRAM_INVITE_URL, storedUrl).url) ?? "https://t.me/your_channel";
   if (preview) {
-    const identity = await resolveIdentity(url, cached);
-    return jsonResponse(request, env, { url, tracked: false, clicks: null, title: identity.title, photoUrl: identity.photoUrl });
+    const identity = await resolveIdentity(url, cached, target);
+    return jsonResponse(request, env, {
+      url,
+      tracked: false,
+      clicks: null,
+      title: identity.title,
+      description: identity.description,
+      photoUrl: identity.photoUrl,
+    });
   }
 
   const countedUrl = await recordClick("primary", null, storedUrl, env.TELEGRAM_INVITE_URL);
-  const identity = await resolveIdentity(countedUrl, cached);
-  return jsonResponse(request, env, { url: countedUrl, tracked, clicks, title: identity.title, photoUrl: identity.photoUrl });
+  const identity = await resolveIdentity(countedUrl, cached, target);
+  return jsonResponse(request, env, {
+    url: countedUrl,
+    tracked,
+    clicks,
+    title: identity.title,
+    description: identity.description,
+    photoUrl: identity.photoUrl,
+  });
 }
 
 if (typeof Deno !== "undefined") {
