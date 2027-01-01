@@ -130,7 +130,7 @@ export function LandingPage() {
       event.preventDefault();
       try {
         const destination = new URL(telegramUrl);
-        const telegramPath = `${destination.pathname.replace(/^\\/+/, "")}${destination.search}`;
+        const telegramPath = `${destination.pathname.slice(1)}${destination.search}`;
         const fallback = encodeURIComponent(telegramUrl);
         const intentUrl =
           `intent://t.me/${telegramPath}#Intent;scheme=https;package=org.telegram.messenger;` +
