@@ -1037,25 +1037,46 @@ export function SettingsSection({
         </form>
 
         {role === "admin" ? (
-          <div className="link-form" style={{ marginTop: "var(--space-md)" }}>
+          <form
+            className="link-form"
+            style={{ marginTop: "var(--space-md)" }}
+            onSubmit={onSaveLink}
+            noValidate
+          >
             <label htmlFor="telegram-private-chat-id">Private channel chat ID (admin only)</label>
-            <input
-              id="telegram-private-chat-id"
-              name="telegram_private_chat_id"
-              type="text"
-              value={chatIdDraft}
-              onChange={(event) => onChatIdDraftChange(event.target.value)}
-              placeholder="-1001234567890"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              disabled={savingLink}
-              aria-describedby="telegram-private-chat-id-help"
-            />
+            <div className="link-form__row">
+              <input
+                id="telegram-private-chat-id"
+                name="telegram_private_chat_id"
+                type="text"
+                value={chatIdDraft}
+                onChange={(event) => onChatIdDraftChange(event.target.value)}
+                placeholder="-1001234567890"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                disabled={savingLink}
+                aria-describedby="telegram-private-chat-id-help"
+              />
+              <button
+                className="btn-primary btn-primary--compact"
+                type="submit"
+                disabled={savingLink || !chatIdDraft.trim() || chatIdDraft.trim() === (overview.telegramChatId ?? "")}
+              >
+                {savingLink ? (
+                  <>
+                    <span className="spinner spinner--small" aria-hidden="true" />
+                    Saving
+                  </>
+                ) : (
+                  "Save chat ID"
+                )}
+              </button>
+            </div>
             <p className="field-help" id="telegram-private-chat-id-help">
               Enter this only for a private t.me/+invite link. Public t.me/username channels do not need a chat ID.
             </p>
-          </div>
+          </form>
         ) : null}
       </section>
 
