@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { BrandMark, PlaneIcon } from "../components/Brand";
 import { fallbackTelegramUrl } from "../lib/config";
-import { normalizeAdminSlug, requestTelegramDestination } from "../lib/track";
+import {
+  normalizeAdminSlug,
+  requestTelegramDestination,
+  requestTelegramPreview,
+} from "../lib/track";
 
 function readAdminSlug(): string | null {
   try {
@@ -13,8 +17,22 @@ function readAdminSlug(): string | null {
 
 export function LandingPage() {
   const [opening, setOpening] = useState(false);
+  const [channelTitle, setChannelTitle] = useState<string | null>(null);
+  const [channelPhotoUrl, setChannelPhotoUrl] = useState<string | null>(null);
   const openingRef = useRef(false);
   const adminSlugRef = useRef<string | null>(readAdminSlug());
+
+  useEffect(() => {
+    let active = true;
+    void requestTelegramPreview(adminSlugRef.current).then((preview) => {
+      if (!active || !preview) return;
+      setChannelTitle(preview.title);
+      setChannelPhotoUrl(preview.photoUrl);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Restore the button when the visitor comes back via the browser's back button.
   useEffect(() => {
@@ -62,10 +80,25 @@ export function LandingPage() {
 
       <main className="landing__main">
         <section className="landing__card" aria-labelledby="landing-title">
-          <h1 id="landing-title" className="landing__title">
-            Join us on Telegram.
-          </h1>
-          <p className="landing__sub">One tap opens the conversation.</p>
+          <div className="landing__identity">
+            {channelPhotoUrl ? (
+              <img
+                className="landing__logo"
+                src={channelPhotoUrl}
+                alt={channelTitle ? `${channelTitle} logo` : "Telegram channel logo"}
+              />
+            ) : (
+              <span className="landing__logo landing__logo--fallback" aria-hidden="true">
+                <PlaneIcon size={28} />
+              </span>
+            )}
+            <div>
+              <h1 id="landing-title" className="landing__title">
+                {channelTitle ? `Join ${channelTitle}` : "Join us on Telegram."}
+              </h1>
+              <p className="landing__sub">One tap opens the conversation.</p>
+            </div>
+          </div>
 
           <div className="landing__cta">
             <a
@@ -77,7 +110,7 @@ export function LandingPage() {
             >
               <PlaneIcon size={22} className="join-button__plane" />
               <span className="join-button__label">
-                {opening ? "Opening Telegram" : "Join on Telegram"}
+                {opening ? "Opening Telegram" : channelTitle ? `Join ${channelTitle}` : "Join on Telegram"}
               </span>
               {opening ? (
                 <span className="spinner join-button__spinner" aria-hidden="true" />
@@ -87,6 +120,15 @@ export function LandingPage() {
               {opening ? "Taking you to Telegram…" : "Opens in the Telegram app or browser"}
             </p>
           </div>
+
+          <section className="landing__steps" aria-labelledby="join-steps-title">
+            <h2 id="join-steps-title" className="landing__steps-title">HOW TO JOIN</h2>
+            <ol className="landing__steps-list">
+              <li><span>1</span><p>Tap Join{channelTitle ? ` ${channelTitle}` : " on Telegram"}.</p></li>
+              <li><span>2</span><p>Open the channel in Telegram.</p></li>
+              <li><span>3</span><p>Tap Join to follow{channelTitle ? ` ${channelTitle}` : " the channel"}.</p></li>
+            </ol>
+          </section>
         </section>
       </main>
     </div>

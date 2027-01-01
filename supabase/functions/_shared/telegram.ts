@@ -95,6 +95,78 @@ export function matchesTrackedChat(
   return chat.id !== undefined && String(chat.id) === trackedChatId;
 }
 
+export type ChannelInfo = {
+  title: string | null;
+  photoUrl: string | null;
+};
+
+function decodeHtmlEntities(value: string): string {
+  return value
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#039;|&#39;/gi, "'")
+    .replace(/&apos;/gi, "'");
+}
+
+function safeTelegramPhotoUrl(raw: string | null): string | null {
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:") return null;
+    const host = url.hostname.toLowerCase();
+    if (host !== "cdn1.telesco.pe" && host !== "cdn2.telesco.pe" && host !== "cdn4.telesco.pe") return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+/** Fetch public Telegram channel identity for a public t.me/username URL. */
+export async function fetchTelegramChannelInfo(
+  telegramUrl: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<ChannelInfo> {
+  const normalized = normalizeTelegramUrl(telegramUrl);
+  if (!normalized) return { title: null, photoUrl: null };
+
+  const url = new URL(normalized);
+  const username = url.pathname.replace(/^\/+/, "").split("/")[0] ?? "";
+  if (!username || username.startsWith("+") || username === "joinchat" || username === "c" || username === "s") {
+    return { title: null, photoUrl: null };
+  }
+  if (!/^[A-Za-z][A-Za-z0-9_]{3,}$/i.test(username)) return { title: null, photoUrl: null };
+
+  try {
+    const response = await fetchImpl(`https://t.me/${encodeURIComponent(username)}`, {
+      headers: { "User-Agent": "TelegramJoinPublicPreview/1.0" },
+      signal: AbortSignal.timeout(5000),
+      redirect: "follow",
+    });
+    if (!response.ok) return { title: null, photoUrl: null };
+    const html = await response.text();
+
+    const ogTitleMatch = /<meta\s[^>]*property=["']og:title["'][^>]*content=["']([^"']+)[''][^>]*>/i.exec(html);
+    const titleMatch = /<div\s[^>]*class=["'][^"']*tgme_page_title[^"']*["'][^>]*>\s*<span[^>]*>(.*?)<\/span>/is.exec(html);
+    const ogImageMatch = /<meta\s[^>]*property=["']og:image["'][^>]*content=["']([^"']+)[''][^>]*>/i.exec(html);
+    const photoMatch = /<img\s[^>]*class=["'][^"']*tgme_page_photo_image[^"']*["'][^>]*src=["']([^"']+)[''][^>]*>/i.exec(html);
+
+    let title = ogTitleMatch?.[1] ? decodeHtmlEntities(ogTitleMatch[1].trim()) : null;
+    if (titleMatch?.[1]) {
+      title = decodeHtmlEntities(titleMatch[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()) || title;
+    }
+    if (title && /^Telegram:\s*Contact\s*@/i.test(title)) title = null;
+
+    const photoRaw = photoMatch?.[1] ?? ogImageMatch?.[1] ?? null;
+    const photoUrl = safeTelegramPhotoUrl(photoRaw);
+    if (title) title = title.slice(0, 120);
+    return { title, photoUrl };
+  } catch {
+    return { title: null, photoUrl: null };
+  }
+}
+
 export type MemberCountResult =
   | { ok: true; count: number }
   | { ok: false; description: string };

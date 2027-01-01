@@ -27,6 +27,7 @@ import {
 import {
   fetchTelegramMemberCount,
   isPlaceholderTelegramUrl,
+  fetchTelegramChannelInfo,
   normalizeTelegramUrl,
   resolveEffectiveTelegramUrl,
   resolveTelegramChatId,
@@ -279,6 +280,16 @@ function validateChatId(value: unknown): { ok: true; value: string | null } | { 
 
 function isUuid(value: unknown): value is string {
   return typeof value === "string" && UUID_RE.test(value);
+}
+
+async function channelMetaPatch(url: string, fetchImpl: FetchLike): Promise<Record<string, unknown>> {
+  const info = await fetchTelegramChannelInfo(url, fetchImpl);
+  return {
+    channel_title: info.title,
+    channel_photo_url: info.photoUrl,
+    channel_meta_url: url,
+    channel_meta_at: new Date().toISOString(),
+  };
 }
 
 async function loadEffectiveTelegram(
@@ -603,19 +614,20 @@ async function handleUpdateLink(
   }
 
   const now = new Date().toISOString();
+  const meta = await channelMetaPatch(normalized, fetchImpl);
   if (actor.admin) {
     const updated = await dbUpdate<AdminWorkspaceRow[]>(
       db,
       "admin_workspaces",
       `admin_id=eq.${actor.admin.id}`,
-      { telegram_url: normalized, updated_at: now },
+      { telegram_url: normalized, updated_at: now, ...meta },
       fetchImpl,
     );
     if (!updated || updated.length === 0) {
       await dbInsert(
         db,
         "admin_workspaces",
-        { admin_id: actor.admin.id, telegram_url: normalized, updated_at: now },
+        { admin_id: actor.admin.id, telegram_url: normalized, updated_at: now, ...meta },
         fetchImpl,
         "return=minimal",
       );
@@ -625,14 +637,14 @@ async function handleUpdateLink(
       db,
       "app_settings",
       "id=eq.1",
-      { telegram_url: normalized, updated_at: now },
+      { telegram_url: normalized, updated_at: now, ...meta },
       fetchImpl,
     );
     if (!updated || updated.length === 0) {
       await dbInsert(
         db,
         "app_settings",
-        { id: 1, telegram_url: normalized, updated_at: now },
+        { id: 1, telegram_url: normalized, updated_at: now, ...meta },
         fetchImpl,
         "return=minimal",
       );
@@ -1192,11 +1204,12 @@ async function handleCreateAdmin(
     return errorResponse(request, env, 500, "server_error", "The admin account could not be created.");
   }
 
+  const meta = await channelMetaPatch(telegramUrl, fetchImpl);
   try {
     await dbInsert(
       db,
       "admin_workspaces",
-      { admin_id: created.id, telegram_url: telegramUrl, updated_at: now },
+      { admin_id: created.id, telegram_url: telegramUrl, updated_at: now, ...meta },
       fetchImpl,
       "return=minimal",
     );
@@ -1342,18 +1355,19 @@ async function handleUpdateAdmin(
     await dbUpdate(db, "admins", `id=eq.${adminId}`, patch, fetchImpl);
   }
   if (workspaceUrl) {
+    const meta = await channelMetaPatch(workspaceUrl, fetchImpl);
     const updated = await dbUpdate<AdminWorkspaceRow[]>(
       db,
       "admin_workspaces",
       `admin_id=eq.${adminId}`,
-      { telegram_url: workspaceUrl, updated_at: now },
+      { telegram_url: workspaceUrl, updated_at: now, ...meta },
       fetchImpl,
     );
     if (!updated || updated.length === 0) {
       await dbInsert(
         db,
         "admin_workspaces",
-        { admin_id: adminId, telegram_url: workspaceUrl, updated_at: now },
+        { admin_id: adminId, telegram_url: workspaceUrl, updated_at: now, ...meta },
         fetchImpl,
         "return=minimal",
       );

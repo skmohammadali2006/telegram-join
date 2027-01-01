@@ -16,6 +16,47 @@ export function normalizeAdminSlug(value: string | null | undefined): string | n
  * at most ~900 ms so a slow network never delays the redirect; the request
  * uses `keepalive` so it can finish after the browser leaves the page.
  */
+export type TelegramPreview = {
+  url: string;
+  title: string | null;
+  photoUrl: string | null;
+  tracked: boolean;
+  clicks: number | null;
+};
+
+export async function requestTelegramPreview(adminSlug?: string | null): Promise<TelegramPreview | null> {
+  if (!supabaseConfig.configured) return null;
+  const slug = normalizeAdminSlug(adminSlug);
+  const request = fetch(`${functionsUrl}/track-click`, {
+    method: "POST",
+    headers: {
+      apikey: supabaseConfig.anonKey,
+      Authorization: `Bearer ${supabaseConfig.anonKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ ...(slug ? { admin: slug } : {}), preview: true }),
+  });
+
+  try {
+    const response = await request;
+    if (!response.ok) return null;
+    const data: unknown = await response.json().catch(() => null);
+    if (!data || typeof data !== "object") return null;
+    const row = data as { url?: unknown; title?: unknown; photoUrl?: unknown; tracked?: unknown; clicks?: unknown };
+    const url = normalizeTelegramUrl(row.url);
+    if (!url) return null;
+    return {
+      url,
+      title: typeof row.title === "string" && row.title.trim() ? row.title.trim().slice(0, 120) : null,
+      photoUrl: typeof row.photoUrl === "string" ? row.photoUrl : null,
+      tracked: row.tracked === true,
+      clicks: typeof row.clicks === "number" ? row.clicks : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function requestTelegramDestination(
   adminSlug?: string | null,
 ): Promise<string> {

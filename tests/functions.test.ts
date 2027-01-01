@@ -49,6 +49,10 @@ function createBackend(overrides = {}) {
   const state = {
     settingsUrl: "https://t.me/your_channel",
     settingsUpdatedAt: "2027-01-01T00:00:00.000Z",
+    settingsChannelTitle: null,
+    settingsChannelPhotoUrl: null,
+    settingsChannelMetaUrl: null,
+    settingsChannelMetaAt: null,
     stats: {
       id: 1,
       total_clicks: 7,
@@ -254,11 +258,23 @@ function createBackend(overrides = {}) {
     switch (table) {
       case "app_settings": {
         if (method === "GET") {
-          return json([{ id: 1, telegram_url: state.settingsUrl, updated_at: state.settingsUpdatedAt }]);
+          return json([{
+            id: 1,
+            telegram_url: state.settingsUrl,
+            updated_at: state.settingsUpdatedAt,
+            channel_title: state.settingsChannelTitle,
+            channel_photo_url: state.settingsChannelPhotoUrl,
+            channel_meta_url: state.settingsChannelMetaUrl,
+            channel_meta_at: state.settingsChannelMetaAt,
+          }]);
         }
         if (method === "PATCH") {
-          state.settingsUrl = body.telegram_url;
-          state.settingsUpdatedAt = body.updated_at;
+          if (body.telegram_url !== undefined) state.settingsUrl = body.telegram_url;
+          if (body.updated_at !== undefined) state.settingsUpdatedAt = body.updated_at;
+          if (body.channel_title !== undefined) state.settingsChannelTitle = body.channel_title;
+          if (body.channel_photo_url !== undefined) state.settingsChannelPhotoUrl = body.channel_photo_url;
+          if (body.channel_meta_url !== undefined) state.settingsChannelMetaUrl = body.channel_meta_url;
+          if (body.channel_meta_at !== undefined) state.settingsChannelMetaAt = body.channel_meta_at;
           return json([{ id: 1, telegram_url: state.settingsUrl, updated_at: state.settingsUpdatedAt }]);
         }
         if (method === "POST") {
@@ -386,6 +402,10 @@ function createBackend(overrides = {}) {
           const row = {
             admin_id: body.admin_id,
             telegram_url: body.telegram_url ?? "https://t.me/your_channel",
+            channel_title: body.channel_title ?? null,
+            channel_photo_url: body.channel_photo_url ?? null,
+            channel_meta_url: body.channel_meta_url ?? null,
+            channel_meta_at: body.channel_meta_at ?? null,
             total_clicks: body.total_clicks ?? 0,
             total_joins: body.total_joins ?? null,
             joins_updated_at: body.joins_updated_at ?? null,
@@ -470,6 +490,10 @@ async function seedAdmin(state, overrides = {}) {
   state.adminWorkspaces.push({
     admin_id: id,
     telegram_url: overrides.telegram_url ?? "https://t.me/alice_channel",
+    channel_title: null,
+    channel_photo_url: null,
+    channel_meta_url: null,
+    channel_meta_at: null,
     total_clicks: overrides.total_clicks ?? 0,
     total_joins: overrides.total_joins ?? null,
     joins_updated_at: null,
@@ -989,7 +1013,7 @@ test("payment schedule pauses public clicks while the dashboard session keeps wo
     fetchImpl,
   );
   assert.equal(overdue.status, 200);
-  assert.deepEqual(await overdue.json(), { url: "https://t.me/from_env", tracked: false, clicks: null });
+  assert.deepEqual(await overdue.json(), { url: "https://t.me/from_env", tracked: false, clicks: null, title: null, photoUrl: null });
   assert.equal(state.adminWorkspaces[0].total_clicks, 0);
 
   // Renewing through today reactivates the public link and counts the recorded fee.
@@ -1022,6 +1046,8 @@ test("payment schedule pauses public clicks while the dashboard session keeps wo
     url: "https://t.me/pay_ops_channel",
     tracked: true,
     clicks: 1,
+    title: null,
+    photoUrl: null,
   });
   assert.equal(state.adminWorkspaces[0].total_clicks, 1);
 
@@ -1066,7 +1092,7 @@ test("payment schedule pauses public clicks while the dashboard session keeps wo
     BASE_ENV,
     fetchImpl,
   );
-  assert.deepEqual(await pausedClick.json(), { url: "https://t.me/from_env", tracked: false, clicks: null });
+  assert.deepEqual(await pausedClick.json(), { url: "https://t.me/from_env", tracked: false, clicks: null, title: null, photoUrl: null });
   assert.equal(state.adminWorkspaces[0].total_clicks, 1);
 
   // Clearing the payment date removes automatic expiry without affecting manual pause.
@@ -1090,6 +1116,8 @@ test("payment schedule pauses public clicks while the dashboard session keeps wo
     url: "https://t.me/pay_ops_channel",
     tracked: true,
     clicks: 2,
+    title: null,
+    photoUrl: null,
   });
 });
 
@@ -1202,7 +1230,7 @@ test("track-click counts a click, hashes the IP and returns the saved destinatio
   assert.equal(response.headers.get("Access-Control-Allow-Origin"), ORIGIN);
   assert.equal(response.headers.get("Cache-Control"), "no-store");
   const body = await response.json();
-  assert.deepEqual(body, { url: "https://t.me/My_Channel", tracked: true, clicks: 8 });
+  assert.deepEqual(body, { url: "https://t.me/My_Channel", tracked: true, clicks: 8, title: null, photoUrl: null });
   assert.equal(state.stats.total_clicks, 8);
 
   const call = state.calls.find((entry) => entry.url.includes("/rpc/record_click"));
@@ -1231,7 +1259,7 @@ test("track-click attributes admin landing links to their workspace and ignores 
 
   const response = await handleTrackClick(clickRequest({}, JSON.stringify({ admin: "Alice" })), BASE_ENV, fetchImpl);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { url: "https://t.me/alice_channel", tracked: true, clicks: 1 });
+  assert.deepEqual(await response.json(), { url: "https://t.me/alice_channel", tracked: true, clicks: 1, title: null, photoUrl: null });
   assert.equal(state.adminWorkspaces[0].total_clicks, 1);
   assert.equal(state.stats.total_clicks, 7, "primary stats stay untouched");
   const call = state.calls.find((entry) => entry.url.includes("/rpc/record_admin_click"));
@@ -1242,7 +1270,7 @@ test("track-click attributes admin landing links to their workspace and ignores 
   // Unknown admin: no count, no primary fallback count, generic destination.
   const unknown = await handleTrackClick(clickRequest({}, JSON.stringify({ admin: "ghost" })), BASE_ENV, fetchImpl);
   assert.equal(unknown.status, 200);
-  assert.deepEqual(await unknown.json(), { url: "https://t.me/from_env", tracked: false, clicks: null });
+  assert.deepEqual(await unknown.json(), { url: "https://t.me/from_env", tracked: false, clicks: null, title: null, photoUrl: null });
   assert.equal(state.stats.total_clicks, 7);
   assert.equal(state.adminWorkspaces[0].total_clicks, 1);
 
@@ -1250,7 +1278,7 @@ test("track-click attributes admin landing links to their workspace and ignores 
   state.admins[0].is_active = false;
   const paused = await handleTrackClick(clickRequest({}, JSON.stringify({ admin: "alice" })), BASE_ENV, fetchImpl);
   assert.equal(paused.status, 200);
-  assert.deepEqual(await paused.json(), { url: "https://t.me/from_env", tracked: false, clicks: null });
+  assert.deepEqual(await paused.json(), { url: "https://t.me/from_env", tracked: false, clicks: null, title: null, photoUrl: null });
   assert.equal(state.adminWorkspaces[0].total_clicks, 1);
 });
 
@@ -1269,6 +1297,8 @@ test("track-click falls back cleanly when the database is unavailable", async ()
     url: "https://t.me/fallback_channel",
     tracked: false,
     clicks: null,
+    title: null,
+    photoUrl: null,
   });
 
   const unconfigured = await handleTrackClick(clickRequest(), { ALLOWED_ORIGINS: "*" }, brokenFetch);
@@ -1277,6 +1307,8 @@ test("track-click falls back cleanly when the database is unavailable", async ()
     url: "https://t.me/your_channel",
     tracked: false,
     clicks: null,
+    title: null,
+    photoUrl: null,
   });
 
   const adminDown = await handleTrackClick(
@@ -1289,6 +1321,8 @@ test("track-click falls back cleanly when the database is unavailable", async ()
     url: "https://t.me/fallback_channel",
     tracked: false,
     clicks: null,
+    title: null,
+    photoUrl: null,
   });
 
   const options = await handleTrackClick(

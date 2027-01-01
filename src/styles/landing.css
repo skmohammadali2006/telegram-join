@@ -49,6 +49,30 @@
   animation: riseIn 420ms var(--ease-out) both;
 }
 
+.landing__identity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+}
+
+.landing__logo {
+  width: 72px;
+  height: 72px;
+  flex: none;
+  border: 1px solid var(--color-rule-2);
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--color-paper-2);
+  box-shadow: var(--edge-control);
+}
+
+.landing__logo--fallback {
+  display: inline-grid;
+  place-items: center;
+  background: var(--color-brand);
+  color: var(--color-brand-ink);
+}
+
 .landing__title {
   max-width: 12ch;
   color: var(--color-ink);
@@ -98,6 +122,48 @@
   line-height: 1.5;
 }
 
+.landing__steps {
+  margin-top: var(--space-xl);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--color-rule);
+}
+
+.landing__steps-title {
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.landing__steps-list {
+  display: grid;
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
+}
+
+.landing__steps-list li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--color-ink-2);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.landing__steps-list li > span {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--color-rule-2);
+  border-radius: 50%;
+  color: var(--color-link);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 720px) {
   .landing__header {
     padding: var(--space-md) var(--gutter);
@@ -112,6 +178,15 @@
   .landing__card {
     margin-left: 0;
     padding: var(--space-lg);
+  }
+
+  .landing__identity {
+    align-items: flex-start;
+  }
+
+  .landing__logo {
+    width: 56px;
+    height: 56px;
   }
 
   .landing__title {
