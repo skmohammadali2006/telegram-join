@@ -23,7 +23,7 @@ const RATE_LIMIT_CLICKS = 30;
 const RATE_LIMIT_WINDOW_SECONDS = 60;
 const USERNAME_RE = /^[a-z0-9][a-z0-9_-]{2,23}$/;
 
-type AdminRow = { id: string; is_active: boolean; paid_until: string | null };
+type AdminRow = { id: string; is_active: boolean; paid_until: string | null; telegram_chat_id: string | null };
 type SettingsRow = {
   telegram_url: string;
   channel_title: string | null;
@@ -78,6 +78,7 @@ export async function handleTrackClick(
       "channel_title" | "channel_description" | "channel_photo_url" | "channel_meta_url" | "channel_meta_at"
     > | null,
     target: IdentityTarget,
+    privateChatId: string | null = null,
   ): Promise<{ title: string | null; description: string | null; photoUrl: string | null }> => {
     if (cached?.channel_meta_url === url) {
       const age = cached.channel_meta_at ? Date.now() - Date.parse(cached.channel_meta_at) : Number.POSITIVE_INFINITY;
@@ -90,7 +91,11 @@ export async function handleTrackClick(
       }
     }
 
-    const fresh = await fetchTelegramChannelInfo(url, fetchImpl);
+    const fresh = await fetchTelegramChannelInfo(url, fetchImpl, {
+      chatId: privateChatId,
+      botToken: env.TELEGRAM_BOT_TOKEN?.trim() || null,
+      photoProxyBaseUrl: env.SUPABASE_URL ? `${env.SUPABASE_URL.replace(/\\/+$/, "")}/functions/v1/telegram-photo` : null,
+    });
     if (db) {
       const patch = {
         channel_title: fresh.title,
@@ -170,15 +175,17 @@ export async function handleTrackClick(
     let adminId: string | null = null;
     let storedUrl: string | null = null;
     let cached: AdminWorkspaceRow | null = null;
+    let privateChatId: string | null = null;
     try {
       const admins = await dbSelect<AdminRow[]>(
         db,
         "admins",
-        `username=eq.${encodeURIComponent(adminSlug)}&is_active=eq.true&select=id,is_active,paid_until&limit=1`,
+        `username=eq.${encodeURIComponent(adminSlug)}&is_active=eq.true&select=id,is_active,paid_until,telegram_chat_id&limit=1`,
         fetchImpl,
       );
       const admin = admins[0];
       adminId = admin?.is_active && !isPaymentDue(admin.paid_until) ? admin.id : null;
+      privateChatId = admin?.telegram_chat_id ?? null;
       if (adminId) {
         const workspaces = await dbSelect<AdminWorkspaceRow[]>(
           db,
@@ -207,7 +214,7 @@ export async function handleTrackClick(
     const target: IdentityTarget = { kind: "admin", adminId };
     const url = normalizeTelegramUrl(resolveEffectiveTelegramUrl(undefined, storedUrl).url) ?? fallback;
     if (preview) {
-      const identity = await resolveIdentity(url, cached, target);
+      const identity = await resolveIdentity(url, cached, target, privateChatId);
       return jsonResponse(request, env, {
         url,
         tracked: false,
@@ -219,7 +226,7 @@ export async function handleTrackClick(
     }
 
     const countedUrl = await recordClick("admin", adminId, storedUrl, undefined);
-    const identity = await resolveIdentity(countedUrl, cached, target);
+    const identity = await resolveIdentity(countedUrl, cached, target, privateChatId);
     return jsonResponse(request, env, {
       url: countedUrl,
       tracked,
