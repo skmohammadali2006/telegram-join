@@ -130,10 +130,24 @@ export function LandingPage() {
       event.preventDefault();
       try {
         const destination = new URL(telegramUrl);
-        const telegramPath = `${destination.pathname.slice(1)}${destination.search}`;
+        const segments = destination.pathname.split("/").filter(Boolean);
+        const firstSegment = segments[0] ?? "";
+        let appPath: string;
+
+        if (firstSegment.startsWith("+")) {
+          appPath = `join?invite=${encodeURIComponent(firstSegment.slice(1))}`;
+        } else if (firstSegment === "joinchat" && segments[1]) {
+          appPath = `join?invite=${encodeURIComponent(segments[1])}`;
+        } else if (firstSegment && firstSegment !== "c" && firstSegment !== "s") {
+          const start = destination.searchParams.get("start");
+          appPath = `resolve?domain=${encodeURIComponent(firstSegment)}${start ? `&start=${encodeURIComponent(start)}` : ""}`;
+        } else {
+          appPath = `resolve?domain=${encodeURIComponent(firstSegment)}`;
+        }
+
         const fallback = encodeURIComponent(telegramUrl);
         const intentUrl =
-          `intent://t.me/${telegramPath}#Intent;scheme=https;package=org.telegram.messenger;` +
+          `intent://${appPath}#Intent;scheme=tg;package=org.telegram.messenger;` +
           `S.browser_fallback_url=${fallback};end`;
         window.location.assign(intentUrl);
       } catch {
