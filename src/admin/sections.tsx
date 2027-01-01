@@ -110,7 +110,7 @@ function RecentClicksTable({
 }) {
   if (rows.length === 0) return <EmptyClicks />;
   return (
-    <div className="table-wrap">
+    <div className="table-wrap table-wrap--activity">
       <table className="data-table activity-table">
         <caption className="sr-only">Recent tracked clicks</caption>
         <thead>
@@ -125,23 +125,27 @@ function RecentClicksTable({
         <tbody>
           {rows.map((event, index) => (
             <tr key={`${event.created_at}-${index}`}>
-              <td>
+              <td data-label="When">
                 <span className="time-cell" title={formatFullDate(event.created_at)}>
                   {formatRelativeTime(event.created_at)}
                 </span>
                 <span className="time-cell__exact">{formatClock(event.created_at)}</span>
               </td>
               {showWorkspace ? (
-                <td>
+                <td data-label="Workspace">
                   <span className="cell-title">{event.workspace_name ?? "Primary page"}</span>
                   {event.workspace_id && event.workspace_id !== "primary" ? (
                     <span className="cell-sub">@{event.workspace_username ?? "admin"}</span>
                   ) : null}
                 </td>
               ) : null}
-              <td>{event.device}</td>
-              <td>{event.country ?? <span className="muted">Unknown</span>}</td>
-              <td className="referrer-cell" title={event.referrer ?? "Direct visit"}>
+              <td data-label="Device">{event.device}</td>
+              <td data-label="Country">{event.country ?? <span className="muted">Unknown</span>}</td>
+              <td
+                className="referrer-cell"
+                data-label="Came from"
+                title={event.referrer ?? "Direct visit"}
+              >
                 {event.referrer ?? "Direct"}
               </td>
             </tr>
@@ -232,7 +236,7 @@ function WorkspaceLedger({
         </div>
       </div>
 
-      <div className="table-wrap">
+      <div className="table-wrap table-wrap--ledger">
         <table className="data-table ledger-table">
           <caption className="sr-only">Workspace performance ledger</caption>
           <thead>
@@ -254,7 +258,7 @@ function WorkspaceLedger({
               const status = workspaceStatusLabel(workspace);
               return (
                 <tr key={workspace.id}>
-                  <td>
+                  <td data-label="Workspace">
                     <span className="cell-title">
                       {workspace.kind === "primary" ? "Primary page" : workspace.display_name}
                     </span>
@@ -262,12 +266,22 @@ function WorkspaceLedger({
                       {workspace.kind === "primary" ? "Main landing page" : `@${workspace.username}`}
                     </span>
                   </td>
-                  <td>{status === "Active" ? "Active" : <span className="state-paused">{status}</span>}</td>
-                  <td className="num">{formatNumber(workspace.stats.total_clicks)}</td>
-                  <td className="num">{formatNumber(workspace.today_clicks)}</td>
-                  <td className="num">{formatNumber(workspace.week_clicks)}</td>
-                  <td className="num">{formatNumber(workspace.range_clicks)}</td>
-                  <td>
+                  <td data-label="Status">
+                    {status === "Active" ? "Active" : <span className="state-paused">{status}</span>}
+                  </td>
+                  <td className="num" data-label="Total clicks">
+                    {formatNumber(workspace.stats.total_clicks)}
+                  </td>
+                  <td className="num" data-label="Today">
+                    {formatNumber(workspace.today_clicks)}
+                  </td>
+                  <td className="num" data-label="Last 7 days">
+                    {formatNumber(workspace.week_clicks)}
+                  </td>
+                  <td className="num" data-label={`Last ${days} days`}>
+                    {formatNumber(workspace.range_clicks)}
+                  </td>
+                  <td data-label="Share">
                     <div className="share-cell">
                       <span className="share-cell__value">{workspace.share_pct}%</span>
                       <span className="share-cell__track" aria-hidden="true">
@@ -277,19 +291,19 @@ function WorkspaceLedger({
                       </span>
                     </div>
                   </td>
-                  <td className="num">
+                  <td className="num" data-label="Joins">
                     {workspace.stats.total_joins === null
                       ? "Not synced"
                       : formatNumber(workspace.stats.total_joins)}
                   </td>
-                  <td>
+                  <td data-label="Last login">
                     {workspace.kind === "primary"
                       ? "Server login"
                       : workspace.last_login_at
                         ? formatRelativeTime(workspace.last_login_at)
                         : "Never"}
                   </td>
-                  <td>
+                  <td data-label="Actions">
                     <button
                       className="btn-secondary btn-secondary--compact"
                       type="button"

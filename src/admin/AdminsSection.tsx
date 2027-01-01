@@ -716,7 +716,7 @@ export function AdminsSection({
             ) : null}
           </div>
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap table-wrap--admins">
             <table className="data-table admins-table">
               <caption className="sr-only">Admin accounts</caption>
               <thead>
@@ -738,6 +738,7 @@ export function AdminsSection({
                     <AdminRows
                       key={workspace.id}
                       workspace={workspace}
+                      days={days}
                       isEditing={isEditing}
                       editor={isEditing ? editor : null}
                       toggling={togglingId === workspace.id}
@@ -762,6 +763,7 @@ export function AdminsSection({
 
 function AdminRows({
   workspace,
+  days,
   isEditing,
   editor,
   toggling,
@@ -774,6 +776,7 @@ function AdminRows({
   onUnauthorized,
 }: {
   workspace: WorkspaceSummary;
+  days: number;
   isEditing: boolean;
   editor: { id: string; mode: EditorMode } | null;
   toggling: boolean;
@@ -789,12 +792,14 @@ function AdminRows({
   return (
     <>
       <tr>
-        <td>
+        <td data-label="Admin">
           <span className="cell-title">{workspace.display_name}</span>
           <span className="cell-sub">@{workspace.username}</span>
         </td>
-        <td>{status === "Active" ? "Active" : <span className="state-paused">{status}</span>}</td>
-        <td>
+        <td data-label="Status">
+          {status === "Active" ? "Active" : <span className="state-paused">{status}</span>}
+        </td>
+        <td data-label="Payment">
           <span className="cell-title">
             {workspace.paid_until ? `Paid until ${formatDay(workspace.paid_until)}` : "No payment date"}
           </span>
@@ -804,23 +809,27 @@ function AdminRows({
               : "No fee recorded"}
           </span>
         </td>
-        <td>
+        <td data-label="Telegram link">
           <span className="mono-cell" title={workspace.telegram_url}>
             {workspace.is_placeholder
               ? "Placeholder"
               : workspace.telegram_url.replace(/^https?:\/\//, "")}
           </span>
         </td>
-        <td className="num">{formatNumber(workspace.stats.total_clicks)}</td>
-        <td className="num">{formatNumber(workspace.range_clicks)}</td>
-        <td>
+        <td className="num" data-label="Total clicks">
+          {formatNumber(workspace.stats.total_clicks)}
+        </td>
+        <td className="num" data-label={`Last ${days} days`}>
+          {formatNumber(workspace.range_clicks)}
+        </td>
+        <td data-label="Last login">
           {workspace.last_login_at ? (
             <span title={workspace.last_login_at}>{formatRelativeTime(workspace.last_login_at)}</span>
           ) : (
             "Never"
           )}
         </td>
-        <td>
+        <td data-label="Actions">
           <div className="row-actions">
             <button className="btn-secondary btn-secondary--compact" type="button" onClick={onInspect}>
               Analytics

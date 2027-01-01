@@ -210,10 +210,18 @@
   }
 }
 
+@media (max-width: 48rem) {
+  .login__panel {
+    padding: var(--space-lg);
+  }
+}
+
 @media (max-width: 40rem) {
   .login {
     place-items: start center;
-    padding: var(--space-lg) var(--space-sm);
+    padding: var(--space-lg) max(var(--space-sm), env(safe-area-inset-right, 0px))
+      max(var(--space-lg), env(safe-area-inset-bottom, 0px))
+      max(var(--space-sm), env(safe-area-inset-left, 0px));
   }
 
   .login__shell {
@@ -226,5 +234,26 @@
 
   .login__mobile-brand {
     display: inline-flex;
+    margin-bottom: var(--space-lg);
+  }
+
+  .login__form {
+    margin-top: var(--space-lg);
+  }
+}
+
+@media (max-width: 30rem) {
+  .login__panel {
+    padding: var(--space-lg) var(--space-md);
+  }
+
+  .login__title {
+    font-size: var(--text-xl);
+  }
+}
+
+@media (max-height: 40rem) {
+  .login {
+    place-items: start center;
   }
 }
