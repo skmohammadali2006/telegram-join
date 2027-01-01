@@ -2,7 +2,6 @@ import type { MouseEvent, ReactNode } from "react";
 import { BrandMark } from "../components/Brand";
 import { ExternalLinkIcon, LogOutIcon } from "../components/Icons";
 import type { AdminRole } from "../lib/adminApi";
-import { landingHref } from "../lib/paths";
 import type { LiveStatus } from "../lib/realtime";
 
 export type SectionId = "overview" | "clicks" | "activity" | "admins" | "settings";
@@ -22,6 +21,7 @@ type ShellProps = {
   role: AdminRole;
   displayName: string;
   username: string;
+  landingUrl: string;
   onLogout: () => void;
   children: ReactNode;
 };
@@ -33,6 +33,7 @@ export function AdminShell({
   role,
   displayName,
   username,
+  landingUrl,
   onLogout,
   children,
 }: ShellProps) {
@@ -78,7 +79,7 @@ export function AdminShell({
             <span className={`admin-header__live admin-header__live--${live}`}>{liveLabel}</span>
             <a
               className="admin-header__link"
-              href={landingHref}
+              href={landingUrl}
               target="_blank"
               rel="noreferrer"
               aria-label="Open landing page in a new tab"

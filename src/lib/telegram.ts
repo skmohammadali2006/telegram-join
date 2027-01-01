@@ -77,3 +77,30 @@ export function cleanPublicChannelDescription(value: unknown): string | null {
   if (!clean || GENERIC_TELEGRAM_DESC_RE.test(clean)) return null;
   return clean;
 }
+
+const DATA_SVG_PHOTO_RE = /^data:image\/svg\+xml;base64,[A-Za-z0-9+/=\s]+$/i;
+const MAX_DATA_PHOTO_LENGTH = 120000;
+
+/**
+ * Accept only channel photo sources we can safely render in an <img>:
+ * Telegram CDN avatars, the stable t.me userpic URL, or Telegram's own
+ * generated default-avatar SVG data URI (channels with no set photo).
+ */
+export function usableChannelPhotoUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const value = raw.trim();
+  if (!value) return null;
+  if (DATA_SVG_PHOTO_RE.test(value)) {
+    return value.length <= MAX_DATA_PHOTO_LENGTH ? value : null;
+  }
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password) return null;
+    const host = url.hostname.toLowerCase();
+    if (/^cdn[0-9]+\.telesco\.pe$/.test(host)) return url.href;
+    if (host === "t.me" && /^\/i\/userpic\/\d+\//.test(url.pathname)) return url.href;
+    return null;
+  } catch {
+    return null;
+  }
+}

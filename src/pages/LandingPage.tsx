@@ -7,6 +7,33 @@ import {
   requestTelegramDestination,
   requestTelegramPreview,
 } from "../lib/track";
+import { publicTelegramAvatarUrl } from "../lib/telegram";
+
+/**
+ * Telegram answers the userpic URL for photo-less channels with a 1x1
+ * transparent GIF, which some browsers treat as a successful load — so an
+ * image only counts as a channel logo when it really has pixels.
+ */
+function imageHasPixels(url: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const probe = new Image();
+    probe.onload = () => resolve(probe.naturalWidth > 1 && probe.naturalHeight > 1);
+    probe.onerror = () => resolve(false);
+    probe.src = url;
+  });
+}
+
+async function firstUsablePhoto(
+  candidates: Array<string | null | undefined>,
+): Promise<string | null> {
+  const seen = new Set<string>();
+  for (const candidate of candidates) {
+    if (!candidate || seen.has(candidate)) continue;
+    seen.add(candidate);
+    if (await imageHasPixels(candidate)) return candidate;
+  }
+  return null;
+}
 
 function readAdminSlug(): string | null {
   try {
@@ -27,23 +54,33 @@ export function LandingPage() {
 
   useEffect(() => {
     let active = true;
-    void requestTelegramPreview(adminSlugRef.current).then((preview) => {
+    void (async () => {
+      const preview = await requestTelegramPreview(adminSlugRef.current);
       if (!active || !preview) return;
       setChannelTitle(preview.title);
       setChannelDescription(preview.description);
-      setChannelPhotoUrl(preview.photoUrl);
       setLogoFailed(false);
 
-      if (!preview.description) {
-        void requestPublicChannelFallback(preview.url).then((fallback) => {
-          if (!active || !fallback) return;
-          if (fallback.title) setChannelTitle((current) => current ?? fallback.title);
-          if (fallback.description) {
-            setChannelDescription((current) => current ?? fallback.description);
-          }
-        });
+      let photo = await firstUsablePhoto([
+        preview.photoUrl,
+        publicTelegramAvatarUrl(preview.url),
+      ]);
+      if (!active) return;
+      if (photo) setChannelPhotoUrl(photo);
+
+      if (!preview.description || !photo) {
+        const fallback = await requestPublicChannelFallback(preview.url);
+        if (!active || !fallback) return;
+        if (fallback.title) setChannelTitle((current) => current ?? fallback.title);
+        if (fallback.description) {
+          setChannelDescription((current) => current ?? fallback.description);
+        }
+        if (!photo && fallback.logoUrl) {
+          photo = await firstUsablePhoto([fallback.logoUrl]);
+          if (active && photo) setChannelPhotoUrl(photo);
+        }
       }
-    });
+    })();
     return () => {
       active = false;
     };
@@ -102,6 +139,9 @@ export function LandingPage() {
                 src={channelPhotoUrl}
                 alt={channelTitle ? `${channelTitle} logo` : "Telegram channel logo"}
                 onError={() => setLogoFailed(true)}
+                onLoad={(event) => {
+                  if (event.currentTarget.naturalWidth <= 1) setLogoFailed(true);
+                }}
               />
             ) : (
               <span className="landing__logo landing__logo--fallback" aria-hidden="true">

@@ -4,11 +4,12 @@ import {
   normalizeTelegramUrl,
   publicTelegramAvatarUrl,
   publicTelegramUsername,
+  usableChannelPhotoUrl,
 } from "./telegram";
 
 const TRACK_TIMEOUT_MS = 900;
 const ADMIN_SLUG_RE = /^[a-z0-9][a-z0-9_-]{2,23}$/;
-const PUBLIC_META_CACHE_PREFIX = "telegram-join:public-meta:v1:";
+const PUBLIC_META_CACHE_PREFIX = "telegram-join:public-meta:v2:";
 const PUBLIC_META_MAX_AGE_MS = 30 * 60 * 1000;
 const PUBLIC_META_TIMEOUT_MS = 3500;
 
@@ -83,6 +84,7 @@ export async function requestTelegramPreview(adminSlug?: string | null): Promise
 export type PublicChannelFallback = {
   title: string | null;
   description: string | null;
+  logoUrl: string | null;
 };
 
 /**
@@ -100,7 +102,12 @@ export async function requestPublicChannelFallback(
   try {
     const raw = window.sessionStorage.getItem(cacheKey);
     if (raw) {
-      const cached = JSON.parse(raw) as { title?: unknown; description?: unknown; at?: unknown };
+      const cached = JSON.parse(raw) as {
+        title?: unknown;
+        description?: unknown;
+        logoUrl?: unknown;
+        at?: unknown;
+      };
       const age = typeof cached.at === "number" ? Date.now() - cached.at : -1;
       if (age >= 0 && age < PUBLIC_META_MAX_AGE_MS) {
         const title =
@@ -108,7 +115,8 @@ export async function requestPublicChannelFallback(
             ? cached.title.trim().slice(0, 120)
             : null;
         const description = cleanPublicChannelDescription(cached.description);
-        if (title || description) return { title, description };
+        const logoUrl = usableChannelPhotoUrl(cached.logoUrl);
+        if (title || description || logoUrl) return { title, description, logoUrl };
       }
     }
   } catch {
@@ -127,18 +135,32 @@ export async function requestPublicChannelFallback(
     const data =
       payload && typeof payload === "object" ? (payload as { data?: unknown }).data : null;
     if (!data || typeof data !== "object") return null;
-    const row = data as { title?: unknown; description?: unknown };
+    const row = data as {
+      title?: unknown;
+      description?: unknown;
+      logo?: unknown;
+    };
     const rawTitle = typeof row.title === "string" ? row.title.trim() : "";
     const title =
       rawTitle && !/^Telegram:\s*Contact\s*@/i.test(rawTitle) ? rawTitle.slice(0, 120) : null;
     const description = cleanPublicChannelDescription(row.description);
-    if (!title && !description) return null;
+    const logoRaw =
+      typeof row.logo === "string"
+        ? row.logo
+        : row.logo && typeof row.logo === "object"
+          ? (row.logo as { url?: unknown }).url
+          : null;
+    const logoUrl = usableChannelPhotoUrl(logoRaw);
+    if (!title && !description && !logoUrl) return null;
     try {
-      window.sessionStorage.setItem(cacheKey, JSON.stringify({ title, description, at: Date.now() }));
+      window.sessionStorage.setItem(
+        cacheKey,
+        JSON.stringify({ title, description, logoUrl, at: Date.now() }),
+      );
     } catch {
       // Ignore storage failures.
     }
-    return { title, description };
+    return { title, description, logoUrl };
   } catch {
     return null;
   } finally {

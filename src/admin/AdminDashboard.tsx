@@ -19,6 +19,7 @@ import {
   type WorkspaceDetail,
 } from "../lib/adminApi";
 import { copyText } from "../lib/clipboard";
+import { workspaceLandingHref } from "../lib/paths";
 import { formatRelativeTime } from "../lib/format";
 import { subscribeToStats, type LiveStatus } from "../lib/realtime";
 import { AdminsSection } from "./AdminsSection";
@@ -499,6 +500,19 @@ export function AdminDashboard({ token, onLogout }: Props) {
     handleNavigate("clicks");
   };
 
+  // Single source for the header landing button and the Settings public
+  // landing page field, so both always open this admin's own page.
+  const workspaceLanding = workspaceLandingHref(
+    role ?? "admin",
+    overview?.workspace.username,
+  );
+  let workspaceLandingAbsolute = workspaceLanding;
+  try {
+    workspaceLandingAbsolute = new URL(workspaceLanding, window.location.origin).href;
+  } catch {
+    // Keep the relative URL when the origin is unavailable.
+  }
+
   return (
     <AdminShell
       active={section}
@@ -507,6 +521,7 @@ export function AdminDashboard({ token, onLogout }: Props) {
       role={role ?? "admin"}
       displayName={overview?.user.display_name ?? "Admin"}
       username={overview?.user.username ?? "admin"}
+      landingUrl={workspaceLanding}
       onLogout={handleLogoutClick}
     >
       {!overview ? (
@@ -616,6 +631,7 @@ export function AdminDashboard({ token, onLogout }: Props) {
             <SettingsSection
               role={overview.role}
               overview={overview}
+              pageUrl={workspaceLandingAbsolute}
               days={days}
               linkDraft={linkDraft}
               chatIdDraft={chatIdDraft}

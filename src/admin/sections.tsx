@@ -21,7 +21,6 @@ import {
   formatNumber,
   formatRelativeTime,
 } from "../lib/format";
-import { landingHref } from "../lib/paths";
 import { ClickChart } from "./ClickChart";
 import {
   BreakdownList,
@@ -812,6 +811,7 @@ export function ActivitySection({
 type SettingsProps = {
   role: AdminRole;
   overview: Overview;
+  pageUrl: string;
   days: RangeDays;
   linkDraft: string;
   chatIdDraft: string;
@@ -830,16 +830,10 @@ type SettingsProps = {
   refreshing: boolean;
 };
 
-function publicLandingUrl(role: AdminRole, username: string): string {
-  const base = new URL(landingHref, window.location.origin);
-  if (role === "super_admin") return base.href;
-  base.searchParams.set("admin", username);
-  return base.href;
-}
-
 export function SettingsSection({
   role,
   overview,
+  pageUrl,
   days,
   linkDraft,
   chatIdDraft,
@@ -860,7 +854,6 @@ export function SettingsSection({
   const [copiedPage, setCopiedPage] = useState(false);
   const copyTimer = useRef<number | null>(null);
   const serverUrl = overview.telegram.url;
-  const pageUrl = publicLandingUrl(role, overview.workspace.username);
   const saveDisabled = savingLink || !linkDraft.trim() || linkDraft.trim() === serverUrl;
   const isAdminWorkspace = overview.workspace.kind === "admin";
 
