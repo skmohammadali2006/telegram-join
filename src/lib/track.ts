@@ -7,7 +7,6 @@ import {
   usableChannelPhotoUrl,
 } from "./telegram";
 
-const TRACK_TIMEOUT_MS = 900;
 const ADMIN_SLUG_RE = /^[a-z0-9][a-z0-9_-]{2,23}$/;
 const PUBLIC_META_CACHE_PREFIX = "telegram-join:public-meta:v2:";
 const PUBLIC_META_MAX_AGE_MS = 30 * 60 * 1000;
@@ -168,13 +167,16 @@ export async function requestPublicChannelFallback(
   }
 }
 
-export async function requestTelegramDestination(
-  adminSlug?: string | null,
-): Promise<string> {
-  if (!supabaseConfig.configured) return fallbackTelegramUrl;
+/**
+ * Record a workspace click without controlling navigation. The landing-page
+ * anchor already has the exact destination from its preview response, so a
+ * slow tracking request must never redirect visitors to the global fallback.
+ */
+export function recordTelegramClick(adminSlug?: string | null): void {
+  if (!supabaseConfig.configured) return;
 
   const slug = normalizeAdminSlug(adminSlug);
-  const request = fetch(`${functionsUrl}/track-click`, {
+  void fetch(`${functionsUrl}/track-click`, {
     method: "POST",
     headers: {
       apikey: supabaseConfig.anonKey,
@@ -183,19 +185,5 @@ export async function requestTelegramDestination(
     },
     body: JSON.stringify(slug ? { admin: slug } : {}),
     keepalive: true,
-  })
-    .then(async (response) => {
-      if (!response.ok) return null;
-      const data: unknown = await response.json().catch(() => null);
-      if (!data || typeof data !== "object") return null;
-      return normalizeTelegramUrl((data as { url?: unknown }).url);
-    })
-    .catch(() => null);
-
-  const timeout = new Promise<null>((resolve) => {
-    window.setTimeout(() => resolve(null), TRACK_TIMEOUT_MS);
-  });
-
-  const destination = await Promise.race([request, timeout]);
-  return destination ?? fallbackTelegramUrl;
+  }).catch(() => undefined);
 }
