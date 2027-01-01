@@ -80,7 +80,7 @@ export async function handleTrackClick(
     target: IdentityTarget,
     privateChatId: string | null = null,
   ): Promise<{ title: string | null; description: string | null; photoUrl: string | null }> => {
-    if (cached?.channel_meta_url === url) {
+    if (!privateChatId && cached?.channel_meta_url === url) {
       const age = cached.channel_meta_at ? Date.now() - Date.parse(cached.channel_meta_at) : Number.POSITIVE_INFINITY;
       if (Number.isFinite(age) && age >= 0 && age < 24 * 60 * 60 * 1000) {
         return {
